@@ -1,0 +1,225 @@
+#include <Arduino.h>
+#include <math.h>
+
+// --- ASIGNACIÓN DE PINES ---
+const int PIN_M1_PWM = 25;
+const int PIN_M1_IN1 = 26;
+const int PIN_M1_IN2 = 27;
+const int PIN_E1_A   = 32;
+const int PIN_E1_B   = 33;
+
+const int PIN_M2_EN   = 13; 
+const int PIN_M2_RPWM = 14; 
+const int PIN_M2_LPWM = 12; 
+const int PIN_E2_A    = 18; 
+const int PIN_E2_B    = 19; 
+
+// --- CONFIGURACIÓN DE PWM (Exclusivo Core v2.x) ---
+const int FRECUENCIA = 20000;      
+const int RESOLUCION = 10;         
+const int CANAL_M1   = 0;          
+const int CANAL_M2_R = 1;          
+const int CANAL_M2_L = 2;          
+
+// --- CONSTANTES DE CINEMÁTICA EN CUADRATURA (4X) ---
+const float PULSOS_REV_ESLABON_1 = 9592.0;   // 11 PPR * 4 * 218
+const float PULSOS_REV_ESLABON_2 = 21600.0; // 16 PPR * 4 * 270 * 9
+
+// --- VARIABLES VOLÁTILES (ENCODERS) ---
+volatile long contadorEncoder1 = 0;
+volatile long contadorEncoder2 = 0;
+
+// --- VARIABLES PARA CÁLCULO DE VELOCIDAD ---
+long contadorAnterior1 = 0;
+long contadorAnterior2 = 0;
+unsigned long tiempoAnterior = 0;
+const unsigned long INTERVALO_MUESTREO = 100; // Calcular velocidad cada 100 ms
+
+bool modoTestM1 = false;
+bool modoTestM2 = false;
+int pwmTest = 500;        // PWM inicial para probar velocidad constante
+int direccionTest = 1;    // 1: Adelante, -1: Atras
+
+// --- FUNCIONES DE INTERRUPCIÓN (CUADRATURA 4X) ---
+void IRAM_ATTR ISR_Encoder1_A() {
+  if (digitalRead(PIN_E1_A) != digitalRead(PIN_E1_B)) contadorEncoder1++;
+  else contadorEncoder1--;
+}
+void IRAM_ATTR ISR_Encoder1_B() {
+  if (digitalRead(PIN_E1_A) == digitalRead(PIN_E1_B)) contadorEncoder1++;
+  else contadorEncoder1--;
+}
+
+void IRAM_ATTR ISR_Encoder2_A() {
+  if (digitalRead(PIN_E2_A) != digitalRead(PIN_E2_B)) contadorEncoder2++;
+  else contadorEncoder2--;
+}
+void IRAM_ATTR ISR_Encoder2_B() {
+  if (digitalRead(PIN_E2_A) == digitalRead(PIN_E2_B)) contadorEncoder2++;
+  else contadorEncoder2--;
+}
+
+// --- FUNCIONES DE MOVIMIENTO (Core v2.x) ---
+void moverMotor1(int velocidad, int direccion) {
+  ledcWrite(CANAL_M1, velocidad);
+
+  if (direccion == 1) { 
+    digitalWrite(PIN_M1_IN1, HIGH); 
+    digitalWrite(PIN_M1_IN2, LOW); 
+  } 
+  else if (direccion == -1) { 
+    digitalWrite(PIN_M1_IN1, LOW); 
+    digitalWrite(PIN_M1_IN2, HIGH); 
+  } 
+  else { 
+    digitalWrite(PIN_M1_IN1, LOW); 
+    digitalWrite(PIN_M1_IN2, LOW); 
+  }
+}
+
+void moverMotor2(int velocidad, int direccion) {
+  if (direccion == 1) { 
+    ledcWrite(CANAL_M2_L, 0); 
+    ledcWrite(CANAL_M2_R, velocidad); 
+  } 
+  else if (direccion == -1) { 
+    ledcWrite(CANAL_M2_R, 0); 
+    ledcWrite(CANAL_M2_L, velocidad); 
+  } 
+  else { 
+    ledcWrite(CANAL_M2_R, 0); 
+    ledcWrite(CANAL_M2_L, 0); 
+  }
+}
+
+void setup() {
+  Serial.begin(115200);
+
+  pinMode(PIN_M1_IN1, OUTPUT); 
+  pinMode(PIN_M1_IN2, OUTPUT);
+  pinMode(PIN_M2_EN, OUTPUT);  
+  digitalWrite(PIN_M2_EN, HIGH); 
+
+  // Inicialización de PWM usando sintaxis clásica Core v2.x
+  ledcSetup(CANAL_M1, FRECUENCIA, RESOLUCION);     
+  ledcAttachPin(PIN_M1_PWM, CANAL_M1);
+  ledcSetup(CANAL_M2_R, FRECUENCIA, RESOLUCION);   
+  ledcAttachPin(PIN_M2_RPWM, CANAL_M2_R);
+  ledcSetup(CANAL_M2_L, FRECUENCIA, RESOLUCION);   
+  ledcAttachPin(PIN_M2_LPWM, CANAL_M2_L);
+
+  pinMode(PIN_E1_A, INPUT_PULLUP); 
+  pinMode(PIN_E1_B, INPUT_PULLUP);
+  pinMode(PIN_E2_A, INPUT_PULLUP); 
+  pinMode(PIN_E2_B, INPUT_PULLUP);
+
+  // Adjuntamos interrupciones en CHANGE para obtener cuadratura 4X
+  attachInterrupt(digitalPinToInterrupt(PIN_E1_A), ISR_Encoder1_A, CHANGE);
+  attachInterrupt(digitalPinToInterrupt(PIN_E1_B), ISR_Encoder1_B, CHANGE);
+  attachInterrupt(digitalPinToInterrupt(PIN_E2_A), ISR_Encoder2_A, CHANGE);
+  attachInterrupt(digitalPinToInterrupt(PIN_E2_B), ISR_Encoder2_B, CHANGE);
+
+  Serial.println("\n=======================================================");
+  Serial.println("   EXPERIMENTO 4: CARACTERIZACION DE VELOCIDAD (4X)");
+  Serial.println("=======================================================");
+  Serial.println("[1] -> Encender Motor 1 a PWM Constante");
+  Serial.println("[2] -> Encender Motor 2 a PWM Constante");
+  Serial.println("[I] -> Invertir sentido de giro");
+  Serial.println("[+] -> Incrementar PWM en 50 unidades");
+  Serial.println("[-] -> Decrementar PWM en 50 unidades");
+  Serial.println("[X] -> DETENER MOTORES");
+  Serial.println("=======================================================\n");
+  
+  tiempoAnterior = millis();
+}
+
+void loop() {
+  // LECTURA DE COMANDOS
+  if (Serial.available() > 0) {
+    char comando = toupper(Serial.read());
+
+    if (comando == 'X') {
+      moverMotor1(0, 0); 
+      moverMotor2(0, 0);
+      modoTestM1 = false; 
+      modoTestM2 = false;
+      Serial.println("\n[!] MOTORES DETENIDOS.");
+    }
+    else if (comando == '1') {
+      Serial.printf("\n>>> TEST MOTOR 1 INICIADO (PWM: %d | Dir: %d) <<<\n", pwmTest, direccionTest);
+      Serial.println("PWM, Vel_deg_s, Vel_rad_s");
+      modoTestM1 = true; 
+      modoTestM2 = false;
+      moverMotor1(pwmTest, direccionTest);
+    }
+    else if (comando == '2') {
+      Serial.printf("\n>>> TEST MOTOR 2 INICIADO (PWM: %d | Dir: %d) <<<\n", pwmTest, direccionTest);
+      Serial.println("PWM, Vel_deg_s, Vel_rad_s");
+      modoTestM1 = false; 
+      modoTestM2 = true;
+      moverMotor2(pwmTest, direccionTest);
+    }
+    else if (comando == 'I') {
+      direccionTest = -direccionTest; // Invierte el valor (de 1 a -1, o de -1 a 1)
+      Serial.printf("\n[I] Direccion invertida. Siguiente inicio: %s (%d)\n", 
+                    (direccionTest == 1) ? "Adelante" : "Atras", direccionTest);
+      
+      // Si el motor ya está girando, actualiza el sentido inmediatamente
+      if (modoTestM1) moverMotor1(pwmTest, direccionTest);
+      if (modoTestM2) moverMotor2(pwmTest, direccionTest);
+    }
+    else if (comando == '+') {
+      pwmTest = constrain(pwmTest + 50, 0, 1023);
+      Serial.printf("\n[+] PWM incrementado a: %d\n", pwmTest);
+      if (modoTestM1) moverMotor1(pwmTest, direccionTest);
+      if (modoTestM2) moverMotor2(pwmTest, direccionTest);
+    }
+    else if (comando == '-') {
+      pwmTest = constrain(pwmTest - 50, 0, 1023);
+      Serial.printf("\n[-] PWM decrementado a: %d\n", pwmTest);
+      if (modoTestM1) moverMotor1(pwmTest, direccionTest);
+      if (modoTestM2) moverMotor2(pwmTest, direccionTest);
+    }
+  }
+
+  // CÁLCULO DE VELOCIDAD EN ESTADO ESTACIONARIO (Cada 100 ms)
+  unsigned long tiempoActual = millis();
+  unsigned long deltaTiempo = tiempoActual - tiempoAnterior;
+
+  if (deltaTiempo >= INTERVALO_MUESTREO) {
+    // Copia segura de los contadores deshabilitando interrupciones temporalmente
+    noInterrupts();
+    long copiaCount1 = contadorEncoder1;
+    long copiaCount2 = contadorEncoder2;
+    interrupts();
+
+    if (modoTestM1) {
+      long deltaPulsos = copiaCount1 - contadorAnterior1;
+      float deltaGrados = (deltaPulsos * 360.0) / PULSOS_REV_ESLABON_1;
+      float deltaSegundos = deltaTiempo / 1000.0;
+      
+      float velocidadGrados = deltaGrados / deltaSegundos;
+      float velocidadRadianes = velocidadGrados * (PI / 180.0);
+      
+      // Impresión en formato CSV
+      Serial.printf("%d, %.2f, %.4f\n", pwmTest * direccionTest, fabsf(velocidadGrados), fabsf(velocidadRadianes));
+    }
+    
+    if (modoTestM2) {
+      long deltaPulsos = copiaCount2 - contadorAnterior2;
+      float deltaGrados = (deltaPulsos * 360.0) / PULSOS_REV_ESLABON_2;
+      float deltaSegundos = deltaTiempo / 1000.0;
+      
+      float velocidadGrados = deltaGrados / deltaSegundos;
+      float velocidadRadianes = velocidadGrados * (PI / 180.0);
+      
+      // Impresión en formato CSV
+      Serial.printf("%d, %.2f, %.4f\n", pwmTest * direccionTest, fabsf(velocidadGrados), fabsf(velocidadRadianes));
+    }
+
+    // Actualizamos valores para la siguiente iteración
+    contadorAnterior1 = copiaCount1;
+    contadorAnterior2 = copiaCount2;
+    tiempoAnterior = tiempoActual;
+  }
+}

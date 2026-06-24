@@ -1,0 +1,197 @@
+#include <Arduino.h>
+
+// --- ASIGNACIÓN DE PINES ---
+// Eje 1 (L298N)
+const int PIN_M1_PWM = 25;
+const int PIN_M1_IN1 = 26;
+const int PIN_M1_IN2 = 27;
+
+// Eje 2 (IBT-2)
+const int PIN_M2_EN   = 13; 
+const int PIN_M2_RPWM = 14; 
+const int PIN_M2_LPWM = 12; 
+
+// --- CONFIGURACIÓN DE PWM ---
+const int FRECUENCIA = 20000;      
+const int RESOLUCION = 10;         
+const int CANAL_M1   = 0;          
+const int CANAL_M2_R = 1;          
+const int CANAL_M2_L = 2;          
+
+// --- VARIABLES DE LA MÁQUINA DE ESTADOS ---
+enum EstadoCalibracion {
+  ESPERA_M1,
+  M1_BUSQUEDA_GRUESA,
+  M1_BUSQUEDA_FINA,
+  ESPERA_M2,
+  M2_BUSQUEDA_GRUESA,
+  M2_BUSQUEDA_FINA,
+  FINALIZADO
+};
+
+EstadoCalibracion estadoActual = ESPERA_M1;
+int pwmActual = 0;
+unsigned long tiempoUltimoPaso = 0;
+const unsigned long INTERVALO_PASO = 1000; // 1 segundo (1000 ms)
+
+int umbralFriccionM1 = 0;
+int umbralFriccionM2 = 0;
+
+// --- FUNCIONES DE MOVIMIENTO ---
+void moverMotor1(int velocidad, int direccion) {
+  ledcWrite(CANAL_M1, velocidad);
+  if (direccion == 1) { digitalWrite(PIN_M1_IN1, HIGH); digitalWrite(PIN_M1_IN2, LOW); } 
+  else if (direccion == -1) { digitalWrite(PIN_M1_IN1, LOW); digitalWrite(PIN_M1_IN2, HIGH); } 
+  else { digitalWrite(PIN_M1_IN1, LOW); digitalWrite(PIN_M1_IN2, LOW); }
+}
+
+void moverMotor2(int velocidad, int direccion) {
+  if (direccion == 1) { ledcWrite(CANAL_M2_L, 0); ledcWrite(CANAL_M2_R, velocidad); } 
+  else if (direccion == -1) { ledcWrite(CANAL_M2_R, 0); ledcWrite(CANAL_M2_L, velocidad); } 
+  else { ledcWrite(CANAL_M2_R, 0); ledcWrite(CANAL_M2_L, 0); }
+}
+
+void setup() {
+  Serial.begin(115200);
+
+  // Configuración de pines
+  pinMode(PIN_M1_IN1, OUTPUT); pinMode(PIN_M1_IN2, OUTPUT);
+  pinMode(PIN_M2_EN, OUTPUT);  digitalWrite(PIN_M2_EN, HIGH); 
+
+  ledcSetup(CANAL_M1, FRECUENCIA, RESOLUCION);     ledcAttachPin(PIN_M1_PWM, CANAL_M1);
+  ledcSetup(CANAL_M2_R, FRECUENCIA, RESOLUCION);   ledcAttachPin(PIN_M2_RPWM, CANAL_M2_R);
+  ledcSetup(CANAL_M2_L, FRECUENCIA, RESOLUCION);   ledcAttachPin(PIN_M2_LPWM, CANAL_M2_L);
+
+  Serial.println("\n==========================================");
+  Serial.println("INICIANDO CARACTERIZACION DE FRICCION (ZONA MUERTA)");
+  Serial.println("Comandos:");
+  Serial.println(" [S] - Iniciar prueba del motor actual");
+  Serial.println(" [M] - Presionar APENAS veas el motor moverse");
+  Serial.println(" [X] - Parada de emergencia / Abortar");
+  Serial.println("==========================================");
+  Serial.println("\n-> Presiona 'S' para comenzar con el Motor 1 (Eslabón 1)...");
+}
+
+void loop() {
+  // 1. LECTURA DE COMANDOS DEL USUARIO
+  if (Serial.available() > 0) {
+    char comando = toupper(Serial.read());
+
+    if (comando == 'X') {
+      moverMotor1(0, 0); moverMotor2(0, 0);
+      estadoActual = ESPERA_M1; pwmActual = 0;
+      Serial.println("\n[!] PRUEBA ABORTADA. Motores detenidos.");
+      Serial.println("-> Presiona 'S' para reiniciar con el Motor 1.");
+    }
+
+    switch (estadoActual) {
+      case ESPERA_M1:
+        if (comando == 'S') {
+          estadoActual = M1_BUSQUEDA_GRUESA;
+          pwmActual = 0;
+          tiempoUltimoPaso = millis();
+          Serial.println("\n[Motor 1] Iniciando búsqueda gruesa (+10 PWM/s)...");
+          moverMotor1(pwmActual, 1); // Prueba hacia adelante
+        }
+        break;
+
+      case M1_BUSQUEDA_GRUESA:
+        if (comando == 'M') {
+          estadoActual = M1_BUSQUEDA_FINA;
+          pwmActual -= 9; // Retrocedemos a la decena anterior (ej. si paró en 530, baja a 521)
+          if (pwmActual < 0) pwmActual = 0;
+          tiempoUltimoPaso = millis();
+          Serial.printf("\n[Motor 1] ¡Movimiento detectado! Pasando a búsqueda fina desde %d PWM...\n", pwmActual);
+          moverMotor1(pwmActual, 1);
+        }
+        break;
+
+      case M1_BUSQUEDA_FINA:
+        if (comando == 'M') {
+          umbralFriccionM1 = pwmActual;
+          moverMotor1(0, 0); // Detenemos el motor 1
+          estadoActual = ESPERA_M2;
+          Serial.printf("\n*** RESULTADO M1: Umbral de fricción = %d PWM ***\n", umbralFriccionM1);
+          Serial.println("\n-> Presiona 'S' para comenzar con el Motor 2 (Eslabón 2)...");
+        }
+        break;
+
+      case ESPERA_M2:
+        if (comando == 'S') {
+          estadoActual = M2_BUSQUEDA_GRUESA;
+          pwmActual = 0;
+          tiempoUltimoPaso = millis();
+          Serial.println("\n[Motor 2] Iniciando búsqueda gruesa (+10 PWM/s)...");
+          moverMotor2(pwmActual, 1);
+        }
+        break;
+
+      case M2_BUSQUEDA_GRUESA:
+        if (comando == 'M') {
+          estadoActual = M2_BUSQUEDA_FINA;
+          pwmActual -= 9;
+          if (pwmActual < 0) pwmActual = 0;
+          tiempoUltimoPaso = millis();
+          Serial.printf("\n[Motor 2] ¡Movimiento detectado! Pasando a búsqueda fina desde %d PWM...\n", pwmActual);
+          moverMotor2(pwmActual, 1);
+        }
+        break;
+
+      case M2_BUSQUEDA_FINA:
+        if (comando == 'M') {
+          umbralFriccionM2 = pwmActual;
+          moverMotor2(0, 0); // Detenemos el motor 2
+          estadoActual = FINALIZADO;
+          Serial.printf("\n*** RESULTADO M2: Umbral de fricción = %d PWM ***\n", umbralFriccionM2);
+          
+          Serial.println("\n==========================================");
+          Serial.println("CARACTERIZACION COMPLETADA CON EXITO");
+          Serial.printf("Constante Fc Motor 1: %d PWM\n", umbralFriccionM1);
+          Serial.printf("Constante Fc Motor 2: %d PWM\n", umbralFriccionM2);
+          Serial.println("==========================================");
+        }
+        break;
+        
+      case FINALIZADO:
+        // No hacer nada, esperar reinicio manual si es necesario
+        if (comando == 'S') {
+          estadoActual = ESPERA_M1;
+          Serial.println("\n-> Presiona 'S' para reiniciar con el Motor 1...");
+        }
+        break;
+    }
+  }
+
+  // 2. EJECUCIÓN AUTOMÁTICA DEL INCREMENTO DE PWM (Cada 1000 ms)
+  if (millis() - tiempoUltimoPaso >= INTERVALO_PASO) {
+    
+    if (estadoActual == M1_BUSQUEDA_GRUESA) {
+      pwmActual += 10;
+      if (pwmActual > 1023) pwmActual = 1023;
+      moverMotor1(pwmActual, 1);
+      Serial.printf("M1 Grueso: %d PWM\n", pwmActual);
+      tiempoUltimoPaso = millis();
+    } 
+    else if (estadoActual == M1_BUSQUEDA_FINA) {
+      pwmActual += 1;
+      if (pwmActual > 1023) pwmActual = 1023;
+      moverMotor1(pwmActual, 1);
+      Serial.printf("M1 Fino: %d PWM\n", pwmActual);
+      tiempoUltimoPaso = millis();
+    }
+    else if (estadoActual == M2_BUSQUEDA_GRUESA) {
+      pwmActual += 10;
+      if (pwmActual > 1023) pwmActual = 1023;
+      moverMotor2(pwmActual, 1);
+      Serial.printf("M2 Grueso: %d PWM\n", pwmActual);
+      tiempoUltimoPaso = millis();
+    }
+    else if (estadoActual == M2_BUSQUEDA_FINA) {
+      pwmActual += 1;
+      if (pwmActual > 1023) pwmActual = 1023;
+      moverMotor2(pwmActual, 1);
+      Serial.printf("M2 Fino: %d PWM\n", pwmActual);
+      tiempoUltimoPaso = millis();
+    }
+  }
+}

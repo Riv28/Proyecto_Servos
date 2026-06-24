@@ -1,0 +1,172 @@
+#include <Arduino.h>
+
+// --- ASIGNACIÓN DE PINES ---
+const int PIN_M1_PWM = 25;
+const int PIN_M1_IN1 = 26;
+const int PIN_M1_IN2 = 27;
+const int PIN_E1_A   = 32;
+const int PIN_E1_B   = 33;
+
+const int PIN_M2_EN   = 13; 
+const int PIN_M2_RPWM = 14; 
+const int PIN_M2_LPWM = 12; 
+const int PIN_E2_A    = 18; 
+const int PIN_E2_B    = 19; 
+
+// --- CONFIGURACIÓN DE PWM ---
+const int FRECUENCIA = 20000;      
+const int RESOLUCION = 10;         
+const int CANAL_M1   = 0;          
+const int CANAL_M2_R = 1;          
+const int CANAL_M2_L = 2;          
+
+// Velocidades de acomodación manual
+const int VELOCIDAD_JOG_M1 = 600; 
+const int VELOCIDAD_JOG_M2 = 200;  
+
+// --- VARIABLES DE ENCODERS ---
+volatile long contadorEncoder1 = 0;
+volatile long contadorEncoder2 = 0;
+
+void IRAM_ATTR ISR_Encoder1() {
+  if (digitalRead(PIN_E1_B) == HIGH) contadorEncoder1++;
+  else contadorEncoder1--;
+}
+
+void IRAM_ATTR ISR_Encoder2() {
+  if (digitalRead(PIN_E2_B) == HIGH) contadorEncoder2++;
+  else contadorEncoder2--;
+}
+
+// --- FUNCIONES DE MOVIMIENTO ---
+void moverMotor1(int velocidad, int direccion) {
+  ledcWrite(CANAL_M1, velocidad);
+  if (direccion == 1) { digitalWrite(PIN_M1_IN1, HIGH); digitalWrite(PIN_M1_IN2, LOW); } 
+  else if (direccion == -1) { digitalWrite(PIN_M1_IN1, LOW); digitalWrite(PIN_M1_IN2, HIGH); } 
+  else { digitalWrite(PIN_M1_IN1, LOW); digitalWrite(PIN_M1_IN2, LOW); }
+}
+
+void moverMotor2(int velocidad, int direccion) {
+  if (direccion == 1) { ledcWrite(CANAL_M2_L, 0); ledcWrite(CANAL_M2_R, velocidad); } 
+  else if (direccion == -1) { ledcWrite(CANAL_M2_R, 0); ledcWrite(CANAL_M2_L, velocidad); } 
+  else { ledcWrite(CANAL_M2_R, 0); ledcWrite(CANAL_M2_L, 0); }
+}
+
+// --- MÁQUINA DE ESTADOS DEL EXPERIMENTO ---
+enum ModoOperacion {
+  MODO_JOG,         // Control manual
+  TEST_GRAVEDAD_M1, // Prueba automática M1
+  TEST_GRAVEDAD_M2  // Prueba automática M2
+};
+
+ModoOperacion modoActual = MODO_JOG;
+int pwmTest = 0;
+unsigned long tiempoUltimoIncremento = 0;
+
+void setup() {
+  Serial.begin(115200);
+
+  pinMode(PIN_M1_IN1, OUTPUT); pinMode(PIN_M1_IN2, OUTPUT);
+  pinMode(PIN_M2_EN, OUTPUT);  digitalWrite(PIN_M2_EN, HIGH); 
+
+  ledcSetup(CANAL_M1, FRECUENCIA, RESOLUCION);     ledcAttachPin(PIN_M1_PWM, CANAL_M1);
+  ledcSetup(CANAL_M2_R, FRECUENCIA, RESOLUCION);   ledcAttachPin(PIN_M2_RPWM, CANAL_M2_R);
+  ledcSetup(CANAL_M2_L, FRECUENCIA, RESOLUCION);   ledcAttachPin(PIN_M2_LPWM, CANAL_M2_L);
+
+  pinMode(PIN_E1_A, INPUT_PULLUP); pinMode(PIN_E1_B, INPUT_PULLUP);
+  pinMode(PIN_E2_A, INPUT_PULLUP); pinMode(PIN_E2_B, INPUT_PULLUP);
+
+  attachInterrupt(digitalPinToInterrupt(PIN_E1_A), ISR_Encoder1, RISING);
+  attachInterrupt(digitalPinToInterrupt(PIN_E2_A), ISR_Encoder2, RISING);
+
+  Serial.println("\n=======================================================");
+  Serial.println("  MODO JOG (Acomodacion) Y TEST DE GRAVEDAD AUTOMATICO");
+  Serial.println("=======================================================");
+  Serial.println("INSTRUCCIONES:");
+  Serial.println("1. Usa Q/A para poner el Eslabon 1 totalmente horizontal.");
+  Serial.println("2. Presiona '1' para iniciar la prueba de elevación M1.");
+  Serial.println("3. Usa W/S para poner el Eslabon 2 totalmente horizontal.");
+  Serial.println("4. Presiona '2' para iniciar la prueba de elevación M2.");
+  Serial.println("Presiona 'X' en cualquier momento para abortar y detener.");
+  Serial.println("=======================================================\n");
+}
+
+void loop() {
+  // --- LECTURA DE COMANDOS MANUALES ---
+  if (Serial.available() > 0) {
+    char comando = toupper(Serial.read());
+
+    // Parada de emergencia universal
+    if (comando == 'X') {
+      moverMotor1(0, 0); moverMotor2(0, 0);
+      modoActual = MODO_JOG;
+      Serial.println("\n[!] MOTORES DETENIDOS. Regresando a Modo Jog.");
+    }
+
+    if (modoActual == MODO_JOG) {
+      switch (comando) {
+        case 'Q': moverMotor1(VELOCIDAD_JOG_M1, 1);  Serial.println("M1 Jog Adelante"); break;
+        case 'A': moverMotor1(VELOCIDAD_JOG_M1, -1); Serial.println("M1 Jog Atrás"); break;
+        case 'W': moverMotor2(VELOCIDAD_JOG_M2, 1);  Serial.println("M2 Jog Adelante"); break;
+        case 'S': moverMotor2(VELOCIDAD_JOG_M2, -1); Serial.println("M2 Jog Atrás"); break;
+        
+        case '1': 
+          Serial.println("\n>>> INICIANDO TEST DE GRAVEDAD MOTOR 1 <<<");
+          Serial.println("Subiendo PWM poco a poco contra la gravedad...");
+          pwmTest = 0; // Si quieres que empiece más rápido, cambialo por tu valor Fc del Exp 2
+          contadorEncoder1 = 0; // Reseteamos encoder para detectar movimiento relativo
+          modoActual = TEST_GRAVEDAD_M1;
+          tiempoUltimoIncremento = millis();
+          break;
+
+        case '2': 
+          Serial.println("\n>>> INICIANDO TEST DE GRAVEDAD MOTOR 2 <<<");
+          Serial.println("Subiendo PWM poco a poco contra la gravedad...");
+          pwmTest = 0; // Igual aquí, puedes poner el Fc del Exp 2
+          contadorEncoder2 = 0;
+          modoActual = TEST_GRAVEDAD_M2;
+          tiempoUltimoIncremento = millis();
+          break;
+      }
+    }
+  }
+
+  // --- EJECUCIÓN DEL TEST AUTOMÁTICO M1 ---
+  if (modoActual == TEST_GRAVEDAD_M1) {
+    // Incrementamos PWM cada 50ms para que sea un barrido suave
+    if (millis() - tiempoUltimoIncremento >= 50) {
+      pwmTest += 1;
+      if (pwmTest > 1023) pwmTest = 1023; // Límite de seguridad
+      
+      // NOTA: Asegúrate de que el '1' (Adelante) haga que el brazo SUBA físicamente.
+      // Si con '1' el brazo empuja hacia abajo, cambia este '1' por '-1'.
+      moverMotor1(pwmTest, 1); 
+      tiempoUltimoIncremento = millis();
+    }
+
+    // Evaluamos si ya logró vencer la gravedad (ej. si se movió 5 pulsos de encoder)
+    if (abs(contadorEncoder1) > 5) {
+      moverMotor1(0, 0); // Freno inmediato
+      Serial.printf("\n[EXITO] El Motor 1 vencio la gravedad a los %d de PWM\n", pwmTest);
+      modoActual = MODO_JOG; // Regresamos al modo manual
+    }
+  }
+
+  // --- EJECUCIÓN DEL TEST AUTOMÁTICO M2 ---
+  if (modoActual == TEST_GRAVEDAD_M2) {
+    if (millis() - tiempoUltimoIncremento >= 50) {
+      pwmTest += 1;
+      if (pwmTest > 1023) pwmTest = 1023;
+      
+      // Mismo caso: '1' debe significar SUBIR físicamente.
+      moverMotor2(pwmTest, 1); 
+      tiempoUltimoIncremento = millis();
+    }
+
+    if (abs(contadorEncoder2) > 5) {
+      moverMotor2(0, 0); 
+      Serial.printf("\n[EXITO] El Motor 2 vencio la gravedad a los %d de PWM\n", pwmTest);
+      modoActual = MODO_JOG;
+    }
+  }
+}
