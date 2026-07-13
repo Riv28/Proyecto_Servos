@@ -1,0 +1,159 @@
+=== SEARCH RESULTS FOR MOTORS ===
+P. 1: fricción y planta ampliada, y control embebido sobre ESP32. La solución final utiliza generación de trayectorias
+P. 1: Robot 2R, servomecanismo, Euler-Lagrange, control PID, feedforward, ESP32, trayectoria trébol, fricción
+P. 1: viscosa, fricción de Coulomb, planta ampliada.
+P. 2: 9.4 Fricción . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 9
+P. 2: 10 Selección y validación de motores . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 10
+P. 2: 10.2 Selección de los motores . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 10
+P. 2: 10.5 Evaluación complementaria del conjunto motor–transmisión–trayectoria . . . . . . . . . . . . . . . . . . . 13
+P. 2: 11.1 Modelo físico del motor bajo PWM y Zona Muerta . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 16
+P. 3: Apéndice F: Deducción por mínimos cuadrados del modelo de fricción . . . . . . . . . . . . . . . . . . . . . . . . . . 39
+P. 4: calcular velocidades y aceleraciones, estimar los torques requeridos, seleccionar los motores según sus
+P. 4: hojas técnicas, caracterizar experimentalmente la fricción, identificar la planta ampliada y, finalmente,
+P. 4: drivers de potencia convierten la señal de control en accionamiento bidireccional para los motores de
+P. 4: requeridos no son constantes; dependen de la postura, la aceleración, la fricción y el acoplamiento dinámico
+P. 4: fricción de Coulomb, cuantización de encoder, pérdidas mecánicas en transmisión y saturación de la etapa
+P. 5: centrífugos/Coriolis, gravedad y fricción.
+P. 5: 5 Validar los motores seleccionados comparando los requerimientos de torque y velocidad contra sus
+P. 5: 6 Caracterizar experimentalmente la zona muerta, fricción viscosa, fricción de Coulomb y constantes
+P. 5: de fricción.
+P. 5: Caracterización de actuadores:Identificación empírica de la zona muerta, fricción viscosa, fricción
+P. 5: de Coulomb y mapeo torque-PWM del conjunto motor-transmisión.
+P. 5: Modelo mecánico y de fricción:Se asumen eslabones rígidos. Fenómenos complejos como la
+P. 5: flexibilidad estructural, elbacklashde los engranajes, la fricción de Stribeck o variaciones térmicas
+P. 6: los eslabones poseen masa baja respecto a la capacidad de torque de los motores. No obstante, para la
+P. 7: Una decisión importante del prototipo fue ubicar ambos motores en la base del mecanismo. Con esta
+P. 7: configuración, el motor del segundo grado de libertad no se monta directamente sobre el eslabón 1. Esto
+P. 7: reduce la masa móvil, disminuye el torque gravitacional sobre la base y evita que la inercia del motor
+P. 7: La transmisión del primer motor se considera directa (N 1 = 1). La del segundo motor se implementa
+P. 7: mediante poleas con relación16 : 20. Debido al acoplamiento cinemático de ubicar ambos motores fijos,
+P. 7: el ángulo medido en el motor 2 no es igual al ángulo relativo del segundo eslabón. El firmware debe
+P. 7: se rige por las relaciones estándar de torque requerido, velocidad e inercia reflejada al eje del motor:
+P. 7: +J motor,i +J polea,i.(3)
+P. 7: Motor 1
+P. 7: Motor 2
+P. 9: 9.4. Fricción
+P. 9: La fricción se modela como una combinación de fricción viscosa y fricción de Coulomb suavizada:
+P. 10: 10. SELECCIÓN Y VALIDACIÓN DE MOTORES
+P. 10: Una vez seleccionados los motores, se introdujeron sus parámetros en el script de caracterización
+P. 10: que los motores cumplen con los requisitos de par y velocidad en toda la trayectoria, incluyendo el
+P. 10: de validación de motores centrado en la interpretación técnica.
+P. 10: Variable Motor 1 / Base Motor 2 / Codo
+P. 10: 10.2. Selección de los motores
+P. 10: seleccionaron los siguientes motores con reductora:
+P. 10: 10.2.1. Motor MY36GP-555:El motor MY36GP-555 se seleccionó como motor de alta reducción
+P. 11: 10.2.2. Motor JGB37-3530-270K:El motor JGB37-3530-270K se reporta con alimentación de 24 V,
+P. 11: motor con el par nominal (o de estancamiento) y confirmando que se cumple el margen de seguridad.
+P. 11: de la velocidad se realiza de manera análoga, comparando la velocidad pico requerida en el motor con el
+P. 11: Una vez seleccionados los motores, se introdujeron sus parámetros en el scriptcaracterizacion_trayectoria_trebol.m
+P. 11: IILos torques requeridos en los ejes de los motores, teniendo en cuenta la relación de transmisión y
+P. 11: IIILas velocidades de los motores, considerando la relación de transmisión.
+P. 11: VEl porcentaje de carga operativa, que evalúa si el motor puede entregar el torque requerido a la
+P. 12: Tabla III: Resultados de la verificación teórica para los motores seleccionados (extraídos de
+P. 12: Variable Motor 1 / Base Motor 2 / Codo
+P. 12: Par pico requerido (motor)22.14kgf.cm (2.171N.m)9.59kgf.cm (0.940N.m)
+P. 12: Par nominal del motor30kgf.cm (2.942N.m)19kgf.cm (1.863N.m)
+P. 12: Par:El motor de la base opera al73.8 %de su par nominal en el pico, lo que está muy cerca del
+P. 12: límite del 75 % impuesto por el factor de seguridad. Esto indica que el motor está correctamente
+P. 12: dimensionado, operando en su región nominal pero con un margen ajustado. El motor del codo opera
+P. 12: del24.6 %y16.0 %, respectivamente, lo que confirma que los motores no se acercan a la saturación.
+P. 12: del54.1 %para el codo. Estos valores indican que, a la velocidad real de operación, el motor puede
+P. 12: carga de los motores (37rpm), con márgenes de27.50y26.09rpm. Esto confirma que la velocidad
+P. 12: no es un factor limitante y que los motores operan en una región cómoda de su curva de velocidad.
+P. 12: Inercia reflejada:La inercia reflejada en ambos motores es baja (del orden de10 −4 kg·m²), lo
+P. 12: que indica que la inercia de los eslabones no representa una carga significativa para los motores,
+P. 12: Los motores MY36GP-555 (base) y JGB37-3530-270K (codo) cumplen con los requisitos de par y
+P. 12: mediante el script de caracterización confirma que ambos motores operan dentro de sus límites de par
+P. 12: La Figura 4 muestra la curva velocidad-par de ambos motores junto con los puntos operativos corres-
+P. 13: Figura 4: Curva velocidad-par de los motores seleccionados y puntos operativos durante la trayectoria
+P. 13: 10.5. Evaluación complementaria del conjunto motor–transmisión–trayectoria
+P. 13: de transmisión. Una mayor inercia reflejada implica que el motor debe proporcionar un esfuerzo superior
+P. 13: Aunque no depende directamente de las características de los motores, permite identificar configuraciones
+P. 13: Los resultados complementan el dimensionamiento de los motores, ya que permiten relacionar los re-
+P. 14: Los motores MY36GP-555 (base) y JGB37-3530-270K (codo) cumplen con los requisitos de par y
+P. 14: mediante el script de caracterización confirma que ambos motores operan dentro de sus límites de par
+P. 14: La Figura 4 muestra la curva velocidad-par de ambos motores junto con los puntos operativos corres-
+P. 14: de estancamiento; se debe revisar la curva velocidad-torque. Para un motor DC se usa una aproximación
+P. 14: La gráfica de carga en curva velocidad-torque es obligatoria porque demuestra si el motor puede entregar
+P. 14: que los eslabones soportaran las cargas requeridas y alojaran correctamente los motores seleccionados, se
+P. 15: eslabones y la disposición ortogonal de los motorreductores con sus respectivos acoples.
+P. 15: un sistema robótico 2R en plano vertical, los motores no solo deben vencer la inercia de los eslabones,
+P. 15: sino también el peso propio del mecanismo, la fricción interna de los motorreductores, las pérdidas de
+P. 15: Coriolis/centrífugo, gravitacional y de fricción:
+P. 15: Para aislar el torque de fricciónτ F,i, las pruebas experimentales se realizan en condiciones de velocidad
+P. 16: 11.1. Modelo físico del motor bajo PWM y Zona Muerta
+P. 16: El motor DC se describe mediante sus ecuaciones eléctricas y mecánicas acopladas. Dado que el sistema
+P. 16: dinámica del motor en régimen estacionario ( dii
+P. 16: Para iniciar el movimiento, el torque generado debe superar la fricción estática y las cargas residuales
+P. 16: (a) Eslabón 1: Umbral de fricción estática≈577PWM.
+P. 16: (b) Eslabón 2: Umbral de fricción estática≈135PWM.
+P. 16: Una vez superada la zona muerta, la fricción en movimiento sostenido se modela mediante la combi-
+P. 16: nación de fricción viscosa (proporcional a la velocidad) y de Coulomb (constante direccional):
+P. 16: Para obtener los pares experimentales, se excitó cada motor con escalones de PWM. Para evitar la
+P. 18: Para que el modelo de fricción sea útil en la validación dinámica, los esfuerzos deben traducirse
+P. 18: coeficientes de fricción definitivos en unidades físicas:
+P. 18: junto motor-transmisión-carga real, alimentando tanto la simulación en MATLAB como el cálculo del
+P. 19: La planta ampliada no corresponde únicamente al motor DC aislado. En este proyecto se define como
+P. 19: motor, sino también de la etapa de potencia, la reducción mecánica, la transmisión por poleas, la carga
+P. 19: articular, la fricción y la cuantización de los encoders.
+P. 19: Descontando el término constante asociado a zona muerta y fricción seca, se define el PWM efectivo
+P. 22: de gravedad y fricción:
+P. 24: lectura del encoder y cambios de fricción. Por ello, en la ESP32 se implementó un control PID con torque
+P. 24: asociados a fricción, zona muerta y perturbaciones de montaje.
+P. 25: Σ PID τ→P W M Driver + Motor
+P. 25: Los motores usan encoders incrementales de fase AB. Aunque algunas hojas técnicas reportaban valores
+P. 25: sensores de aproximadamente 11 pulsos básicos por vuelta del motor antes de reducción. Al usar lectura
+P. 25: Para el motor 1, con reducción218 : 1:
+P. 25: Para el motor 2, con reducción270 : 1:
+P. 26: En particular, para el segundo motor se evitó duplicar la reducción mecánica en el conteo del encoder,
+P. 26: // Corregido: Pulsos del motor 2 sin duplicar reducción
+P. 26: // Directos del motor 2
+P. 27: 3) convertir pulsos a ángulos de motor;
+P. 28: motores ni de la sintonización del controlador PID. Estas constituyen el puente experimental entre el
+P. 28: los motores:
+P. 29: mover cada motor en modo jogging;
+P. 29: Motor Alimentación Driver Señal de control
+P. 29: Motor 1 12 V L298N PWM + IN1/IN2
+P. 29: Motor 2 24 V IBT-2/BTS7960 RPWM/LPWM
+P. 29: MATLAB→(q d,˙qd, τf f)→ESP32→P ID→P W M→Motor→Encoder.(111)
+P. 29: de caracterización, donde se identificaron parámetros individuales de motores, fricción, transmisión y
+P. 31: por fricción, zona muerta, holgura y pequeñas diferencias entre el modelo y el prototipo físico.
+P. 32: igual al torque del motor, porque la transmisión y la eficiencia modifican la relación. Estas diferencias
+P. 32: La ubicación inferior de ambos motores es una mejora mecánica importante porque reduce la masa
+P. 32: móvil. Por ello se descarta la hipótesis de modelar un motor pesado montado sobre el eslabón 1, usada en
+P. 32: dad, inercia y fricción. La caracterización experimental proporciona los parámetros necesarios para mapear
+P. 33: tipo trébol, el análisis de caso crítico, la selección de motores, la caracterización de fricción, la iden-
+P. 33: saturación de motores, errores de encoder, holgura mecánica, zona muerta de PWM y discrepancias entre
+P. 33: baciones físicas (gravedad y fricción) para lograr un movimiento más fluido.
+P. 33: conmutación (PWM) para el accionamiento eficiente de motores.
+P. 33: Módulo 3: Control.Programé rutinas en la ESP32 para identificar empíricamente la fricción y mapear
+P. 34: Módulos 1 y 2: Mecánica y actuadores.Apoyé la selección de motores mediante el análisis en MATLAB
+P. 34: geométrica y lideré el ensamble y caracterización real de los motores y sus transmisiones.
+P. 34: Aprendizaje autónomo.Analicé de forma independiente las hojas técnicas de los motores para resolver
+P. 34: Validación colectiva:Revisar en grupo los hitos críticos (selección de motores, fricción, calibración
+P. 35: Relación de reducción 1N 1 Reducción efectiva del motor de la articulación 1
+P. 35: Relación de reducción 2N 2 Reducción efectiva del motor de la articulación 2
+P. 35: A continuación se trasladan los listados MATLAB citados durante la selección y validación de motores.
+P. 37: 34pct_torque_nom_base = 100 * abs(tau_m_base_req) / motor_base.torque_nominal_Nm;
+P. 37: 35pct_torque_nom_codo = 100 * abs(tau_m_codo_req) / motor_codo.torque_nominal_Nm;
+P. 37: 36pct_torque_stall_base = 100 * abs(tau_m_base_req) / motor_base.torque_stall_Nm;
+P. 37: 37pct_torque_stall_codo = 100 * abs(tau_m_codo_req) / motor_codo.torque_stall_Nm;
+P. 37: 40tau_disp_base =max(0, motor_base.torque_stall_Nm * (1 -abs(omega_m_base)/motor_base.
+P. 37: 41tau_disp_codo =max(0, motor_codo.torque_stall_Nm * (1 -abs(omega_m_codo)/motor_codo.
+P. 37: 47fprintf(’\n==== CARGA DE MOTORES Y MANIOBRABILIDAD ====\n’);
+P. 37: Listing 2: Verificacion de la carga de los motores (extraido de
+P. 37: identificación de fricción viscosa y fricción de Coulomb;
+P. 38: 3. diagrama eléctrico ESP32-drivers-motores-encoders;
+P. 38: 4. hojas técnicas de los motores con parámetros resaltados;
+P. 38: 5. curvas de fricción experimental;
+P. 39: A continuación, se presentan las especificaciones del fabricante correspondientes a los motores selec-
+P. 39: (a) Motor MY36GP-555 con reducción218 : 1.
+P. 39: (b) Motor JGB37-3530-270K con reducción270 : 1.
+P. 39: técnica y la evidencia física del motor MY36GP-555, resaltando la versión con reducción218 : 1. A la
+P. 39: motor JGB37-3530-270K utilizado con alimentación de 24 V.
+P. 39: DEDUCCIÓN POR MÍNIMOS CUADRADOS DEL MODELO DE FRICCIÓN
+P. 39: Para estimar los parámetros del modelo de fricción en unidades PWM, los pares experimentales
+P. 40: Primero se verifica el sentido de giro de cada motor y la coherencia de lectura de los encoders. Luego
+P. 40: caracterizacion_friccion.m,caso_critico.m, equipo de trabajo, 2026.
+P. 40: [3] Hoja técnica provista del motor MY36GP-555 DC planetary gear motor, parámetros de reducción, velocidad, torque y corriente.
+P. 40: [4] Hoja técnica provista del motor JGB37-3530, parámetros de reducción, velocidad, torque, corriente y dimensiones.

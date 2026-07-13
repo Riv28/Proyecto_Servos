@@ -1,0 +1,1019 @@
+\section{Caracterización experimental de actuadores}
+% =====================================================
+
+La caracterización experimental de actuadores constituye una etapa central del proyecto, ya que permite reemplazar los valores ideales de hoja técnica por parámetros reales medidos sobre el prototipo. En un sistema robótico 2R en plano vertical, los motores no solo deben vencer la inercia de los eslabones, sino también el peso propio del mecanismo, la fricción interna de los motorreductores, las pérdidas de transmisión por poleas y la zona muerta del driver.
+
+El punto de partida es la ecuación dinámica general del manipulador:
+
+\begin{equation}
+M(\qvec)\ddqvec+
+C(\qvec,\dqvec)\dqvec+
+G(\qvec)+
+F(\dqvec)
+=
+\taum,
+\label{eq:dinamica_general_caracterizacion}
+\end{equation}
+
+donde $M(\qvec)$ representa la matriz de inercia, $C(\qvec,\dqvec)\dqvec$ agrupa los efectos centrífugos y de Coriolis, $G(\qvec)$ representa el torque gravitacional y $F(\dqvec)$ corresponde a la fricción real del sistema. La caracterización busca identificar experimentalmente el término $F(\dqvec)$ y la relación entre la señal de mando PWM y el torque efectivo producido por cada actuador.
+
+Para una articulación individual $i$, la ecuación anterior puede escribirse como:
+
+\begin{equation}
+\tau_i =
+\tau_{I,i}
++
+\tau_{C,i}
++
+\tau_{G,i}
++
+\tau_{F,i},
+\label{eq:torque_componentes_articulacion}
+\end{equation}
+
+donde $\tau_{I,i}$ es el torque inercial, $\tau_{C,i}$ el torque por acoplamientos dinámicos, $\tau_{G,i}$ el torque gravitacional y $\tau_{F,i}$ el torque asociado a la fricción. Durante la prueba de fricción se busca aislar $\tau_{F,i}$; por ello se trabaja en condiciones de velocidad terminal, donde la aceleración tiende a cero:
+
+\begin{equation}
+\ddot{q}_i \approx 0.
+\label{eq:aceleracion_cero_caracterizacion}
+\end{equation}
+
+Bajo esta condición, el término inercial se reduce significativamente:
+
+\begin{equation}
+\tau_{I,i}=J_i\ddot{q}_i \approx 0.
+\label{eq:torque_inercial_cero}
+\end{equation}
+
+Además, al caracterizar cada eje de manera individual y a velocidades moderadas, los términos de Coriolis y centrífugos se consideran despreciables frente a la fricción y a la gravedad:
+
+\begin{equation}
+\tau_{C,i} \approx 0.
+\label{eq:coriolis_despreciable_caracterizacion}
+\end{equation}
+
+La gravedad no se elimina del modelo general del robot; simplemente se separa experimentalmente para no contaminar la estimación de fricción. Para ello, las pruebas se realizan en condiciones en las que el aporte gravitacional permanece constante o se reduce mediante la orientación del mecanismo. En el montaje físico, el hecho de ubicar ambos motores en la parte inferior y transmitir el movimiento mediante poleas permite realizar pruebas más controladas sobre cada eje, reduciendo la interacción directa de fuerzas gravitacionales variables durante la identificación. De esta forma, la prueba de fricción no reemplaza el modelo gravitacional $G(\qvec)$, sino que entrega un modelo independiente de pérdidas que luego se suma al modelo dinámico completo.
+
+Así, para la identificación de fricción se trabaja con el modelo reducido:
+
+\begin{equation}
+\tau_{m,i} \approx \tau_{F,i}.
+\label{eq:modelo_reducido_friccion}
+\end{equation}
+
+\subsection{Modelo físico del motor bajo PWM}
+
+El motor DC puede describirse, en forma general, mediante las ecuaciones eléctrica y mecánica:
+
+\begin{equation}
+V_i(t)=R_i i_i(t)+L_i\frac{di_i(t)}{dt}+K_{e,i}\omega_i(t),
+\label{eq:ecuacion_electrica_motor}
+\end{equation}
+
+\begin{equation}
+\tau_{m,i}(t)=K_{t,i}i_i(t),
+\label{eq:torque_corriente_motor}
+\end{equation}
+
+donde $V_i$ es el voltaje aplicado, $R_i$ la resistencia de armadura, $L_i$ la inductancia, $K_{e,i}$ la constante de fuerza contraelectromotriz, $K_{t,i}$ la constante de torque, $i_i$ la corriente y $\omega_i$ la velocidad angular.
+
+Como el sistema es accionado por PWM, el voltaje promedio aplicado al motor se aproxima por:
+
+\begin{equation}
+V_i \approx \frac{PWM_i}{PWM_{\max}}V_{bus,i}.
+\label{eq:voltaje_pwm}
+\end{equation}
+
+En la ESP32 se utilizó resolución de 10 bits, por lo que:
+
+\begin{equation}
+PWM_{\max}=1023.
+\label{eq:pwm_max}
+\end{equation}
+
+En régimen estacionario, la velocidad angular alcanza una meseta y se cumple:
+
+\begin{equation}
+\frac{di_i}{dt}\approx 0,
+\qquad
+\frac{d\omega_i}{dt}\approx 0.
+\label{eq:estado_estacionario_motor}
+\end{equation}
+
+Por esta razón, para la caracterización práctica no se identifica el modelo eléctrico completo del motor aislado, sino una planta accionamiento--motor--transmisión--carga expresada directamente en unidades de PWM. Esta decisión es adecuada porque el controlador final no comanda corriente directamente, sino señal PWM hacia los drivers.
+
+
+
+\subsection{Identificación de zona muerta}
+
+La zona muerta corresponde al valor mínimo de PWM necesario para vencer la fricción estática, pérdidas internas del motorreductor, pérdidas del driver y resistencia inicial de la transmisión. Matemáticamente, el inicio del movimiento ocurre cuando el torque generado por el motor supera el torque resistente:
+
+\begin{equation}
+|\tau_{m,i}| \geq |\tau_{F,s,i}|+|\tau_{load,i}|,
+\label{eq:condicion_inicio_movimiento}
+\end{equation}
+
+donde $\tau_{F,s,i}$ es el torque de fricción estática y $\tau_{load,i}$ representa cargas residuales de montaje. En unidades PWM, esta condición se expresa como:
+
+\begin{equation}
+|PWM_i| \geq PWM_{dead,i}.
+\label{eq:condicion_pwm_dead}
+\end{equation}
+Experimentalmente, se aplicaron niveles crecientes de PWM a cada motor hasta observar movimiento sostenido. Primero se realizó una búsqueda gruesa para localizar el intervalo de arranque y posteriormente un ajuste fino alrededor del umbral. Los valores finales identificados fueron:
+
+\begin{equation}
+PWM_{dead,1}=577,
+\label{eq:pwm_dead1}
+\end{equation}
+
+\begin{equation}
+PWM_{dead,2}=135.
+\label{eq:pwm_dead2}
+\end{equation}
+
+El valor significativamente mayor del primer eje indica que la articulación de base presenta mayor resistencia de arranque. Esto es físicamente coherente, ya que la base soporta mayor carga equivalente, mayor fricción efectiva y mayores pérdidas asociadas al accionamiento.
+
+\begin{figure}[H]
+\centering
+
+\begin{subfigure}{0.49\textwidth}
+    \centering
+    % Aquí puedes moverle a los cm de width (ancho) y height (alto)
+    \includegraphics[width=9cm, height=5cm]{Imagenes/Gemini_Generated_Image_j9es5vj9es5vj9es.png}
+    \caption{Análisis del Eslabón 1 (morado). El umbral de fricción estática es cercano a 577 PWM.}
+    \label{fig:zm_eslabon1}
+\end{subfigure}\hfill
+\begin{subfigure}{0.49\textwidth}
+    \centering
+    % Procura usar las mismas medidas aquí para que ambas fotos se vean simétricas
+    \includegraphics[width=9cm, height=5cm]{Imagenes/Gemini_Generated_Image_vhbn40vhbn40vhbn.png}
+    \caption{Análisis del Eslabón 2 (verde). El umbral de fricción estática es cercano a 135 PWM.}
+    \label{fig:zm_eslabon2}
+\end{subfigure}
+
+\caption{Caracterización experimental e identificación de la zona muerta para ambos actuadores.}
+\label{fig:experimento_zona_muerta}
+\end{figure}
+
+
+
+% =====================================================
+\subsection{Modelo de fricción viscosa y de Coulomb}
+\label{sec:modelo_friccion_viscosa_coulomb}
+% =====================================================
+
+Una vez identificada la zona muerta de cada actuador, se procedió a
+caracterizar el comportamiento de fricción durante movimiento sostenido.
+Esta etapa es necesaria porque los datos de la hoja técnica del motor no
+representan completamente el comportamiento real del sistema integrado,
+el cual incluye el driver de potencia, el motorreductor, las poleas, la
+transmisión mecánica, el encoder, el montaje físico y la carga asociada a
+cada articulación.
+
+El punto de partida es la dinámica general de una articulación del robot:
+
+\begin{equation}
+\tau_i =
+\tau_{I,i}
++
+\tau_{C,i}
++
+\tau_{G,i}
++
+\tau_{F,i},
+\label{eq:torque_componentes_friccion}
+\end{equation}
+
+donde $\tau_{I,i}$ representa el torque inercial, $\tau_{C,i}$ agrupa
+los efectos centrífugos y de Coriolis, $\tau_{G,i}$ corresponde al torque
+gravitacional y $\tau_{F,i}$ representa el torque asociado a las pérdidas
+por fricción.
+
+Durante la prueba se busca aislar, en la medida de lo posible, el término
+$\tau_{F,i}$. Para ello, cada motor se excita mediante niveles constantes
+de PWM y se registra la velocidad angular hasta que el sistema alcanza
+una región aproximadamente estacionaria. En dicha región se cumple:
+
+\begin{equation}
+\dot{\omega}_i \approx 0,
+\label{eq:omega_dot_aprox_cero}
+\end{equation}
+
+por lo que el torque inercial se reduce aproximadamente a:
+
+\begin{equation}
+\tau_{I,i}
+=
+J_i\dot{\omega}_i
+\approx 0.
+\label{eq:torque_inercial_despreciable_friccion}
+\end{equation}
+
+Adicionalmente, al caracterizar cada articulación de manera individual,
+con velocidades moderadas y con el movimiento del otro eje restringido,
+los términos centrífugos y de Coriolis se consideran pequeños frente al
+esfuerzo de accionamiento:
+
+\begin{equation}
+\tau_{C,i}\approx 0.
+\label{eq:coriolis_despreciable_friccion}
+\end{equation}
+
+La gravedad no desaparece del modelo dinámico general. Para que la
+identificación de fricción sea válida, el aporte gravitacional debe
+mantenerse aproximadamente constante durante cada ensayo o descontarse
+mediante el modelo $G(\qvec)$. Por tanto, la aproximación utilizada para
+la identificación puede expresarse como:
+
+\begin{equation}
+\tau_{m,i}-\tau_{G,i}
+\approx
+\tau_{F,i}.
+\label{eq:modelo_reducido_identificacion_friccion}
+\end{equation}
+
+Bajo estas condiciones, el modelo físico adoptado para la fricción es:
+
+\begin{equation}
+\tau_{F,i}(\omega_i)
+=
+B_i\omega_i
++
+C_i\operatorname{sgn}(\omega_i),
+\label{eq:friccion_torque_general}
+\end{equation}
+
+donde $B_i$ es el coeficiente de fricción viscosa y $C_i$ es el torque
+de Coulomb. La componente viscosa crece proporcionalmente con la
+velocidad angular, mientras que la componente de Coulomb representa una
+oposición aproximadamente constante cuyo signo depende del sentido de
+movimiento.
+
+En el experimento no se mide directamente el torque producido por el
+motor. Las variables disponibles son la señal PWM aplicada al driver y
+la velocidad angular registrada mediante el encoder. Por esta razón, el
+primer ajuste se realiza en unidades de PWM:
+
+\begin{equation}
+PWM_i
+=
+B_{PWM,i}\omega_i
++
+C_{PWM,i}\operatorname{sgn}(\omega_i).
+\label{eq:fric_pwm}
+\end{equation}
+
+Este modelo representa el esfuerzo de control necesario para mantener
+una determinada velocidad angular en estado estacionario. En esta etapa,
+$PWM_i$ no debe interpretarse todavía como torque físico.
+
+
+% =====================================================
+\subsection{Extracción de la velocidad terminal}
+\label{sec:extraccion_velocidad_terminal}
+% =====================================================
+
+Para cada nivel de PWM aplicado se registró la evolución temporal de la
+velocidad angular. La respuesta típica presenta tres regiones:
+el arranque, el incremento transitorio de velocidad y la meseta de
+régimen estacionario.
+
+Para evitar que los datos de aceleración inicial alteren el ajuste de
+fricción, se seleccionaron únicamente las muestras próximas a la
+velocidad terminal. El criterio práctico utilizado fue:
+
+\begin{equation}
+|\omega_i[k]|
+\geq
+0.85|\omega_i|_{\max},
+\label{eq:estado_estacionario}
+\end{equation}
+
+donde $|\omega_i|_{\max}$ representa la máxima magnitud de velocidad
+observada para el nivel de PWM analizado.
+
+El factor $0.85$ no es una constante física universal. Se emplea como
+umbral experimental para descartar la mayor parte del régimen transitorio
+y conservar las muestras cercanas a la meseta de velocidad. En esta
+región se cumple aproximadamente:
+
+\begin{equation}
+\dot{\omega}_i\approx 0,
+\label{eq:omega_dot_cero}
+\end{equation}
+
+por lo que la contribución inercial es reducida.
+
+Para cada nivel de excitación se calcula la velocidad media estacionaria:
+
+\begin{equation}
+\bar{\omega}_i
+=
+\frac{1}{N_{ss}}
+\sum_{k\in\mathcal{S}_{ss}}
+\omega_i[k],
+\label{eq:velocidad_promedio_ss}
+\end{equation}
+
+donde $\mathcal{S}_{ss}$ es el conjunto de muestras clasificadas como
+estado estacionario y $N_{ss}$ es el número de elementos de dicho
+conjunto.
+
+De esta manera, cada ensayo produce un par experimental:
+
+\begin{equation}
+\left(\bar{\omega}_i,PWM_i\right),
+\label{eq:par_experimental_pwm_velocidad}
+\end{equation}
+
+que posteriormente se utiliza para estimar los parámetros del modelo de
+fricción.
+
+
+% =====================================================
+% PERFILES TEMPORALES DE LOS DOS EJES LADO A LADO
+% =====================================================
+
+\begin{figure}[htbp]
+\centering
+
+\begin{subfigure}[t]{0.48\linewidth}
+    \centering
+    \includegraphics[
+        width=\linewidth,
+        height=5.2cm,
+        keepaspectratio
+    ]{Imagenes/Validacionescalon1.png}
+
+    \caption{Perfiles temporales de velocidad del eje 1 para diferentes niveles de PWM.}
+    \label{fig:perfiles_velocidad_eje1}
+\end{subfigure}
+\hfill
+\begin{subfigure}[t]{0.48\linewidth}
+    \centering
+    \includegraphics[
+        width=\linewidth,
+        height=5.2cm,
+        keepaspectratio
+    ]{Imagenes/Validacionescalon2.png}
+
+    \caption{Perfiles temporales de velocidad del eje 2 para diferentes niveles de PWM.}
+    \label{fig:perfiles_velocidad_eje2}
+\end{subfigure}
+
+\caption{Respuestas temporales utilizadas para extraer las velocidades
+terminales de ambos actuadores. Para cada nivel de PWM se descarta el
+régimen inicial de aceleración y se conservan las muestras próximas a la
+meseta de velocidad.}
+
+\label{fig:perfiles_velocidad_ambos_ejes}
+\end{figure}
+
+
+% =====================================================
+\subsection{Formulación por mínimos cuadrados}
+\label{sec:minimos_cuadrados_friccion}
+% =====================================================
+
+Con los pares experimentales
+$(\bar{\omega}_i,PWM_i)$ se plantea una regresión lineal múltiple de la
+forma:
+
+\begin{equation}
+\bm{y}=X\bm{\theta},
+\label{eq:regresion_lineal}
+\end{equation}
+
+donde el vector de observaciones contiene los niveles de PWM:
+
+\begin{equation}
+\bm{y}
+=
+\begin{bmatrix}
+PWM_1 & PWM_2 & \cdots & PWM_N
+\end{bmatrix}^{T},
+\label{eq:vector_observaciones_pwm}
+\end{equation}
+
+la matriz de regresión contiene la velocidad y el signo del movimiento:
+
+\begin{equation}
+X
+=
+\begin{bmatrix}
+\omega_1 & \operatorname{sgn}(\omega_1)\\
+\omega_2 & \operatorname{sgn}(\omega_2)\\
+\vdots & \vdots\\
+\omega_N & \operatorname{sgn}(\omega_N)
+\end{bmatrix},
+\label{eq:matriz_regresion_friccion}
+\end{equation}
+
+y el vector de parámetros está definido por:
+
+\begin{equation}
+\bm{\theta}
+=
+\begin{bmatrix}
+B_{PWM}\\
+C_{PWM}
+\end{bmatrix}.
+\label{eq:vector_parametros_friccion}
+\end{equation}
+
+La solución analítica de mínimos cuadrados es:
+
+\begin{equation}
+\bm{\theta}
+=
+(X^{T}X)^{-1}X^{T}\bm{y}.
+\label{eq:solucion_ls}
+\end{equation}
+
+No obstante, en MATLAB se utiliza el operador
+\texttt{\textbackslash}, ya que evita calcular explícitamente la inversa
+de $X^{T}X$ y proporciona una solución numéricamente más estable:
+
+\begin{equation}
+\bm{\theta}
+=
+X\backslash\bm{y}.
+\label{eq:backslash_matlab}
+\end{equation}
+
+El salto que presenta el modelo alrededor de $\omega=0$ no corresponde
+a un error gráfico. Este comportamiento surge del término
+$\operatorname{sgn}(\omega)$ y representa el esfuerzo mínimo necesario
+para superar la fricción seca, la zona muerta del driver y las pérdidas
+internas del motorreductor.
+
+Los parámetros obtenidos para el primer actuador fueron:
+
+\begin{equation}
+B_{PWM,1}
+=
+130.1927\,
+\frac{\mathrm{PWM}}{\mathrm{rad/s}},
+\qquad
+C_{PWM,1}
+=
+577\,\mathrm{PWM}.
+\label{eq:param_fric_pwm_1}
+\end{equation}
+
+Para el segundo actuador se obtuvo:
+
+\begin{equation}
+B_{PWM,2}
+=
+328.2523\,
+\frac{\mathrm{PWM}}{\mathrm{rad/s}},
+\qquad
+C_{PWM,2}
+=
+135\,\mathrm{PWM}.
+\label{eq:param_fric_pwm_2}
+\end{equation}
+
+Por tanto, los modelos experimentales identificados son:
+
+\begin{equation}
+PWM_1
+=
+130.1927\,\omega_1
++
+577\,\operatorname{sgn}(\omega_1),
+\label{eq:modelo_friccion_pwm_eje1}
+\end{equation}
+
+\begin{equation}
+PWM_2
+=
+328.2523\,\omega_2
++
+135\,\operatorname{sgn}(\omega_2).
+\label{eq:modelo_friccion_pwm_eje2}
+\end{equation}
+
+El parámetro $B_{PWM,i}$ representa la pendiente del esfuerzo requerido
+con respecto a la velocidad y, por tanto, la contribución equivalente de
+fricción viscosa. El parámetro $C_{PWM,i}$ representa el esfuerzo
+constante asociado a la fricción seca y a la zona muerta del sistema de
+accionamiento.
+
+
+% =====================================================
+% AJUSTES PWM--VELOCIDAD DE LOS DOS EJES LADO A LADO
+% =====================================================
+
+\begin{figure}[htbp]
+\centering
+
+\begin{subfigure}[t]{0.48\linewidth}
+    \centering
+    \includegraphics[
+        width=\linewidth,
+        height=5.2cm,
+        keepaspectratio
+    ]{Imagenes/Caractiricica esfuerzo vs angulo 1.png}
+
+    \caption{Ajuste experimental PWM--velocidad correspondiente al eje 1.}
+    \label{fig:ajuste_friccion_eje1}
+\end{subfigure}
+\hfill
+\begin{subfigure}[t]{0.48\linewidth}
+    \centering
+    \includegraphics[
+        width=\linewidth,
+        height=5.2cm,
+        keepaspectratio
+    ]{Imagenes/Caractiricica esfuerzo vs angulo 2.png}
+
+    \caption{Ajuste experimental PWM--velocidad correspondiente al eje 2.}
+    \label{fig:ajuste_friccion_eje2}
+\end{subfigure}
+
+\caption{Identificación experimental del modelo viscoso--Coulomb para
+ambos actuadores. Los puntos representan las velocidades terminales
+obtenidas para cada nivel de PWM y las líneas corresponden al modelo
+ajustado mediante mínimos cuadrados.}
+
+\label{fig:ajuste_friccion_ambos_ejes}
+\end{figure}
+
+
+Los resultados muestran que las dos articulaciones presentan
+comportamientos diferentes. El eje 1 requiere un esfuerzo constante de
+arranque considerablemente mayor, representado por
+$C_{PWM,1}=577\,\mathrm{PWM}$, mientras que el eje 2 presenta una
+pendiente viscosa superior, representada por
+$B_{PWM,2}=328.2523\,\mathrm{PWM}/(\mathrm{rad/s})$.
+
+Estas diferencias son coherentes con las distintas condiciones de carga,
+transmisión, alimentación y montaje mecánico de los actuadores.
+
+
+% =====================================================
+\subsection{Incorporación del modelo de fricción en la dinámica}
+\label{sec:incorporacion_friccion_dinamica}
+% =====================================================
+
+Posteriormente, los parámetros identificados en unidades PWM se
+convierten a unidades físicas de torque mediante las constantes
+experimentales obtenidas en la calibración torque--PWM. Esta conversión
+permite integrar el modelo de pérdidas dentro de la dinámica general del
+robot:
+
+\begin{equation}
+M(\qvec)\ddqvec
++
+C(\qvec,\dqvec)\dqvec
++
+G(\qvec)
++
+F(\dqvec)
+=
+\taum.
+\label{eq:dinamica_con_friccion_identificada}
+\end{equation}
+
+El modelo original de Coulomb utiliza la función signo, que presenta una
+discontinuidad en velocidad cero. Para evitar cambios abruptos durante
+la simulación y reducir el riesgo de oscilación numérica, se utiliza una
+aproximación continua mediante la tangente hiperbólica:
+
+\begin{equation}
+F_i(\dot{q}_i)
+=
+B_i\dot{q}_i
++
+C_i
+\tanh\left(
+\frac{\dot{q}_i}{\epsilon}
+\right),
+\label{eq:modelo_friccion_suavizado}
+\end{equation}
+
+donde $\epsilon$ define el ancho de la zona de transición alrededor de
+la velocidad cero.
+
+La aproximación mediante $\tanh(\cdot)$ conserva el comportamiento del
+modelo de Coulomb para velocidades suficientemente alejadas de cero,
+pero evita la discontinuidad matemática de
+$\operatorname{sgn}(\dot{q}_i)$.
+
+La proximidad entre los puntos experimentales y las curvas ajustadas
+indica que, dentro del intervalo de velocidades ensayado, el
+comportamiento estacionario del conjunto
+motor--driver--transmisión--carga puede representarse de forma razonable
+mediante un modelo viscoso--Coulomb.
+
+Debe tenerse en cuenta que los parámetros identificados corresponden al
+sistema integrado y a las condiciones específicas del ensayo. Por esta
+razón, pueden variar con la temperatura, el desgaste, la tensión de las
+correas, la alimentación eléctrica y la postura mecánica del robot.
+
+\FloatBarrier
+
+
+\subsection{Conversión de PWM a voltaje}
+
+Una vez obtenido el modelo en PWM, puede expresarse en voltaje promedio usando \eqref{eq:voltaje_pwm}. Para cada articulación:
+
+\begin{equation}
+V_i =
+\frac{V_{bus,i}}{1023}PWM_i.
+\label{eq:conversion_pwm_voltaje}
+\end{equation}
+
+Sustituyendo \eqref{eq:fric_pwm} en \eqref{eq:conversion_pwm_voltaje}:
+
+\begin{equation}
+V_i =
+\left(\frac{V_{bus,i}}{1023}B_{PWM,i}\right)\omega_i
++
+\left(\frac{V_{bus,i}}{1023}C_{PWM,i}\right)
+\operatorname{sgn}(\omega_i).
+\label{eq:modelo_friccion_voltaje}
+\end{equation}
+
+Por tanto:
+
+\begin{equation}
+B_{V,i}=\frac{V_{bus,i}}{1023}B_{PWM,i},
+\label{eq:B_volt}
+\end{equation}
+
+\begin{equation}
+C_{V,i}=\frac{V_{bus,i}}{1023}C_{PWM,i}.
+\label{eq:C_volt}
+\end{equation}
+
+Esta forma permite comparar el esfuerzo de control con el voltaje promedio aplicado por el driver, pero el controlador final requiere expresar el modelo en torque. Por ello se realizó una tercera etapa de calibración.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+\subsection{Mapeo experimental torque--PWM}
+
+Para convertir el esfuerzo PWM a torque se utilizó una prueba de equilibrio gravitacional. La idea es ubicar el brazo en una postura conocida donde el torque gravitacional pueda calcularse con la geometría y las masas del sistema, y luego determinar el PWM necesario para sostener dicha postura sin movimiento.
+
+El torque gravitacional máximo de la articulación 1, en la condición horizontal de mayor brazo de palanca, se aproxima por:
+
+\begin{equation}
+\tau_{G1,\max}
+=
+(m_1l_{c1}+m_2l_1)g
++
+m_2l_{c2}g.
+\label{eq:tau_grav_max1}
+\end{equation}
+
+Para la articulación 2:
+
+\begin{equation}
+\tau_{G2,\max}
+=
+m_2l_{c2}g.
+\label{eq:tau_grav_max2}
+\end{equation}
+
+Usando los parámetros geométricos y de masa del prototipo:
+
+\begin{equation}
+l_1=0.195\,m,\qquad l_2=0.260\,m,
+\end{equation}
+
+\begin{equation}
+m_1=0.03557\,kg,\qquad m_2=0.04445\,kg,
+\end{equation}
+
+\begin{equation}
+l_{c1}=0.096997\,m,\qquad l_{c2}=0.130363\,m,
+\end{equation}
+
+se obtiene:
+
+\begin{equation}
+\tau_{G1,\max}
+=
+(0.03557\cdot0.096997+0.04445\cdot0.195)9.81
++
+(0.04445\cdot0.130363)9.81,
+\end{equation}
+
+\begin{equation}
+\tau_{G1,\max}=0.1757\;Nm.
+\label{eq:valor_tau_g1}
+\end{equation}
+
+Para el segundo eje:
+
+\begin{equation}
+\tau_{G2,\max}
+=
+0.04445\cdot0.130363\cdot9.81,
+\end{equation}
+
+\begin{equation}
+\tau_{G2,\max}=0.05685\;Nm.
+\label{eq:valor_tau_g2}
+\end{equation}
+
+Experimentalmente se identificaron los PWM necesarios para sostener dichas condiciones:
+
+\begin{equation}
+PWM_{hold,1}=580,
+\qquad
+PWM_{hold,2}=136.
+\label{eq:pwm_hold}
+\end{equation}
+
+Por tanto, las constantes de conversión de PWM a torque son:
+
+\begin{equation}
+K_{PWM\rightarrow Nm,1}
+=
+\frac{\tau_{G1,\max}}{PWM_{hold,1}}
+=
+\frac{0.1757}{580}
+=
+3.0297\times10^{-4}
+\frac{Nm}{PWM},
+\label{eq:k_pwm_nm_1}
+\end{equation}
+
+\begin{equation}
+K_{PWM\rightarrow Nm,2}
+=
+\frac{\tau_{G2,\max}}{PWM_{hold,2}}
+=
+\frac{0.05685}{136}
+=
+4.1798\times10^{-4}
+\frac{Nm}{PWM}.
+\label{eq:k_pwm_nm_2}
+\end{equation}
+
+De forma inversa, las constantes usadas para convertir torque calculado a PWM en el firmware son:
+
+\begin{equation}
+K_{Nm\rightarrow PWM,1}
+=
+\frac{1}{K_{PWM\rightarrow Nm,1}}
+=
+3300.66
+\frac{PWM}{Nm},
+\label{eq:k_nm_pwm_1}
+\end{equation}
+
+\begin{equation}
+K_{Nm\rightarrow PWM,2}
+=
+\frac{1}{K_{PWM\rightarrow Nm,2}}
+=
+2392.46
+\frac{PWM}{Nm}.
+\label{eq:k_nm_pwm_2}
+\end{equation}
+
+Estas constantes permiten que el torque calculado por el controlador se traduzca a la señal eléctrica aplicada al driver:
+
+\begin{equation}
+PWM_i =
+K_{Nm\rightarrow PWM,i}\tau_i.
+\label{eq:torque_a_pwm}
+\end{equation}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+\subsection{Parámetros de fricción en unidades de torque}
+
+Después de obtener el modelo experimental en unidades PWM y las constantes de conversión torque--PWM, los parámetros de fricción pueden expresarse en unidades físicas. Esta conversión es necesaria porque el modelo dinámico del robot trabaja en torque, mientras que la caracterización inicial se realizó con la señal de mando del driver.
+
+A partir del modelo en PWM:
+
+\begin{equation}
+PWM_i =
+B_{PWM,i}\omega_i+
+C_{PWM,i}\operatorname{sgn}(\omega_i),
+\label{eq:modelo_pwm_resumen}
+\end{equation}
+
+y de la constante experimental $K_{PWM\rightarrow Nm,i}$, se obtiene:
+
+\begin{equation}
+B_i =
+B_{PWM,i}K_{PWM\rightarrow Nm,i},
+\label{eq:B_nm}
+\end{equation}
+
+\begin{equation}
+C_i =
+C_{PWM,i}K_{PWM\rightarrow Nm,i}.
+\label{eq:C_nm}
+\end{equation}
+
+De esta forma, $B_i$ queda expresado en $\mathrm{Nm/(rad/s)}$ y $C_i$ queda expresado en $\mathrm{Nm}$. El primero representa la fricción proporcional a la velocidad angular, mientras que el segundo representa el torque equivalente necesario para vencer la fricción seca o de Coulomb.
+
+Para la articulación 1:
+
+\begin{equation}
+B_1 =
+130.1927(3.0297\times10^{-4})
+=
+0.03944\frac{Nm}{rad/s},
+\label{eq:B1_nm}
+\end{equation}
+
+\begin{equation}
+C_1 =
+577(3.0297\times10^{-4})
+=
+0.17481\,Nm.
+\label{eq:C1_nm}
+\end{equation}
+
+Para la articulación 2:
+
+\begin{equation}
+B_2 =
+328.2523(4.1798\times10^{-4})
+=
+0.13720\frac{Nm}{rad/s},
+\label{eq:B2_nm}
+\end{equation}
+
+\begin{equation}
+C_2 =
+135(4.1798\times10^{-4})
+=
+0.05643\,Nm.
+\label{eq:C2_nm}
+\end{equation}
+
+Estos valores no provienen de la hoja técnica del fabricante. Provienen de la respuesta experimental del sistema real, es decir, del conjunto motor--driver--transmisión--carga. Por esta razón son más representativos para la simulación y para el control embebido que los parámetros nominales del motor aislado.
+
+La Tabla~\ref{tab:parametros_friccion} resume los parámetros finales usados en el modelo de fricción.
+
+\begin{table}[H]
+\centering
+\caption{Parámetros experimentales finales de fricción y conversión torque--PWM}
+\label{tab:parametros_friccion}
+\begin{tabular}{c c c}
+\toprule
+Parámetro & Articulación 1 & Articulación 2 \\
+\midrule
+$PWM_{dead}$ & 577 & 135 \\
+$B_{PWM}$ [$PWM/(rad/s)$] & 130.1927 & 328.2523 \\
+$C_{PWM}$ [$PWM$] & 577 & 135 \\
+$K_{PWM\rightarrow Nm}$ [$Nm/PWM$] & $3.0297\times10^{-4}$ & $4.1798\times10^{-4}$ \\
+$K_{Nm\rightarrow PWM}$ [$PWM/Nm$] & 3300.66 & 2392.46 \\
+$B$ [$Nm/(rad/s)$] & 0.03944 & 0.13720 \\
+$C$ [$Nm$] & 0.17481 & 0.05643 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Corrección por transmisión mecánica}
+
+El prototipo no ubica los motores directamente sobre las articulaciones superiores. Ambos actuadores se encuentran montados en la parte inferior del sistema, y el movimiento se transmite mecánicamente hacia los eslabones mediante poleas y correas. Por esta razón, es necesario distinguir entre variables del eje del motor y variables articulares.
+
+Se define la relación de transmisión $N_i$ como:
+
+\begin{equation}
+N_i=\frac{\omega_{m,i}}{\omega_{q,i}},
+\label{eq:definicion_relacion_transmision}
+\end{equation}
+
+donde $\omega_{m,i}$ es la velocidad angular en el eje del motor y $\omega_{q,i}$ es la velocidad angular efectiva de la articulación. Bajo esta convención:
+
+\begin{equation}
+\omega_{q,i}=\frac{\omega_{m,i}}{N_i},
+\label{eq:velocidad_transmision}
+\end{equation}
+
+\begin{equation}
+\tau_{q,i}=N_i\eta_i\tau_{m,i},
+\label{eq:torque_transmision}
+\end{equation}
+
+donde $\eta_i$ representa la eficiencia mecánica de la transmisión. Por tanto, el torque requerido en el eje del motor para producir un torque articular determinado es:
+
+\begin{equation}
+\tau_{m,i}=\frac{\tau_{q,i}}{N_i\eta_i}.
+\label{eq:torque_motor_desde_articular}
+\end{equation}
+
+En la base se emplea una transmisión aproximadamente directa:
+
+\begin{equation}
+N_1\approx1.
+\label{eq:transmision_base}
+\end{equation}
+
+En el segundo eje, la relación geométrica de poleas corresponde aproximadamente a $16:20$. Con la convención anterior, esto equivale a:
+
+\begin{equation}
+N_2=\frac{20}{16}=1.25.
+\label{eq:relacion_transmision_codo}
+\end{equation}
+
+Por tanto, la articulación del codo gira a una velocidad menor que el eje transmitido, pero recibe una amplificación de torque cercana a $1.25\eta_2$. Esta relación es importante al comparar el torque articular requerido por la dinámica con el torque disponible en el motor según la hoja técnica.
+
+En el firmware de la ESP32 esta misma relación aparece en la conversión de lectura angular, ya que el ángulo medido por el encoder no siempre corresponde directamente al ángulo articular final. Por ello, la transmisión afecta dos partes del sistema: la interpretación de los encoders y la comparación entre torque articular y torque del motor.
+
+\subsection{Modelo final de fricción usado en simulación y control}
+
+El modelo ajustado en \eqref{eq:friccion_torque_general} contiene el término $\operatorname{sgn}(\omega)$, el cual presenta una discontinuidad matemática en $\omega=0$. Aunque esta representación es válida para describir fricción seca ideal, puede generar problemas numéricos en simulación y cambios bruscos en el control alrededor de velocidad cero.
+
+Para evitar esta discontinuidad, en la simulación se reemplaza la función signo por una aproximación suave mediante tangente hiperbólica:
+
+\begin{equation}
+F_i(\dot{q}_i)=
+B_i\dot{q}_i+
+C_i\tanh\left(\frac{\dot{q}_i}{\epsilon}\right).
+\label{eq:friccion_final_tanh}
+\end{equation}
+
+El parámetro $\epsilon$ define una pequeña zona de transición alrededor de cero. En el modelo de simulación se utilizó:
+
+\begin{equation}
+\epsilon=0.02.
+\label{eq:epsilon_friccion}
+\end{equation}
+
+Con este ajuste, la fricción mantiene el comportamiento físico esperado para velocidades positivas y negativas, pero evita saltos abruptos en el origen. El vector de fricción usado en el modelo dinámico queda:
+
+\begin{equation}
+F(\dot{\qvec})=
+\begin{bmatrix}
+B_1\dot{q}_1+C_1\tanh\left(\frac{\dot{q}_1}{\epsilon}\right)\\
+B_2\dot{q}_2+C_2\tanh\left(\frac{\dot{q}_2}{\epsilon}\right)
+\end{bmatrix}.
+\label{eq:vector_friccion_final}
+\end{equation}
+
+Este término se incorpora directamente en la ecuación dinámica del robot:
+
+\begin{equation}
+M(\qvec)\ddqvec+
+C(\qvec,\dqvec)\dqvec+
+G(\qvec)+
+F(\dqvec)
+=
+\taum.
+\label{eq:dinamica_con_friccion_final}
+\end{equation}
+
+De esta manera, la caracterización experimental no queda como una tabla aislada. Sus resultados alimentan directamente el modelo dinámico en MATLAB, el cálculo del torque feedforward y la conversión de torque a PWM usada posteriormente en el firmware de la ESP32.
+
+\subsection{Cierre de la caracterización de fricción}
+
+Con las pruebas anteriores se obtuvo un modelo experimental de pérdidas para cada articulación. La secuencia completa fue:
+
+\begin{enumerate}[label=\arabic*)]
+    \item identificación del umbral de zona muerta $PWM_{dead}$;
+    \item medición de velocidades terminales para distintos niveles de PWM;
+    \item ajuste del modelo viscoso--Coulomb en unidades PWM;
+    \item conversión del modelo PWM a unidades de torque mediante equilibrio gravitacional;
+    \item corrección conceptual por transmisión mecánica;
+    \item incorporación del modelo suavizado de fricción en la dinámica del robot.
+\end{enumerate}
+
+
+La identificación de la planta ampliada se presenta en la siguiente sección. Allí ya no se analiza únicamente la fricción, sino la respuesta dinámica completa del conjunto accionamiento--driver--motor--transmisión--carga frente a señales de entrada PWM.

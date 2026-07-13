@@ -1,69 +1,73 @@
 #include <Arduino.h>
 #include <math.h>
-#include "trayectoria_trebol.h"
+#include "trayectoria_trebol.h" // Archivo de trayectorias de MATLAB
 
-// --- ASIGNACIÓN DE PINES ---
+// --- ASIGNACIÓN DE PINES ORIGINAL (L298N en Motor 1, IBT-2 en Motor 2) ---
 const int PIN_M1_PWM = 25;
 const int PIN_M1_IN1 = 26;
 const int PIN_M1_IN2 = 27;
 const int PIN_E1_A   = 32;
 const int PIN_E1_B   = 33;
 
-const int PIN_M2_EN   = 13; 
-const int PIN_M2_RPWM = 14; 
-const int PIN_M2_LPWM = 12; 
-const int PIN_E2_A    = 18; 
-const int PIN_E2_B    = 19; 
+const int PIN_M2_EN    = 13; 
+const int PIN_M2_RPWM  = 14; 
+const int PIN_M2_LPWM  = 12; 
+const int PIN_E2_A     = 18; 
+const int PIN_E2_B     = 19; 
 
-// --- CONFIGURACIÓN DE PWM (Core v2.x) ---
-const int FRECUENCIA = 20000;      
-const int RESOLUCION = 10;         
-const int CANAL_M1   = 0;          
-const int CANAL_M2_R = 1;          
-const int CANAL_M2_L = 2;          
+// --- CONFIGURACIÓN DE PWM (Core v2.x compatible) ---
+const int FRECUENCIA   = 20000;      
+const int RESOLUCION   = 10;         
+const int CANAL_M1     = 0;  // Motor 1 usa un solo canal PWM (L298N)         
+const int CANAL_M2_R   = 1;  // Motor 2 usa canales cruzados (IBT-2)        
+const int CANAL_M2_L   = 2;          
 
 // --- CONSTANTES DE JOGGING MANUAL ---
-const int VELOCIDAD_JOG_M1 = 600; // PWM moderado para ajuste fino
-const int VELOCIDAD_JOG_M2 = 500; // PWM moderado para ajuste fino
+const int VELOCIDAD_JOG_M1 = 600; 
+const int VELOCIDAD_JOG_M2 = 500; 
 
-// --- CONSTANTES DE CINEMÁTICA EN CUADRATURA (4X) ---
-const float PULSOS_REV_ESLABON_1 = 9592.0f;   // 11 PPR * 4 * 218
-const float PULSOS_REV_ESLABON_2 = 21600.0f; // 16 PPR * 4 * 270 * 9
+// --- CONSTANTES DE ENCODERS (Corregido: Pulsos del motor 2 sin duplicar reducción) ---
+const float PULSOS_REV_ESLABON_1 = 9052.0f;   
+const float PULSOS_REV_ESLABON_2 = 16000.0f; // Directos del motor 2 (reducción 16:20 aplicada en fórmula)
 
-// --- PARÁMETROS FÍSICOS Y CONSTANTES DE GRAVEDAD ---
-const float G1_COEF1 = 0.118877f; // (m1*lc1 + m2*l1)*g
-const float G1_COEF2 = 0.056845f; // m2*lc2*g
-const float G2_COEF  = 0.056845f; // m2*lc2*g
+// --- PARÁMETROS FÍSICOS Y GRAVEDAD ---
+const float G1_COEF1 = 0.118877f; 
+const float G1_COEF2 = 0.056845f; 
+const float G2_COEF  = 0.056845f; 
 
-const float K_NM_TO_PWM_1 = 3300.664f; // 580 PWM / tau_grav_max1
-const float K_NM_TO_PWM_2 = 2392.456f; // 136 PWM / tau_grav_max2
+const float K_NM_TO_PWM_1 = 3300.664f; 
+const float K_NM_TO_PWM_2 = 2392.456f; 
 
-// --- CONSTANTES DE FRICCIÓN REALES (en PWM) ---
+// --- CONSTANTES DE FRICCIÓN REALES ---
 const float B_pwm1 = 130.1927f;
-const float C_pwm1 = 577.0f; // Umbral M1 = 577 PWM
+const float C_pwm1 = 577.0f; 
 const float B_pwm2 = 328.2523f;
-const float C_pwm2 = 135.0f; // Umbral M2 = 135 PWM
+const float C_pwm2 = 135.0f; 
 
-// --- GANANCIAS SINTONIZADAS EN MATLAB (en Nm/rad y Nms/rad) ---
-const float Kp1 = 1.2574f;
-const float Kd1 = 0.1257f;
-const float Kp2 = 0.4023f;
-const float Kd2 = 0.0402f;
+// --- GANANCIAS SINTONIZADAS (Rígidas para wn = 45 rad/s + PID) ---
+const float Kp1 = 6.3380f;
+const float Kd1 = 0.2817f;
+const float Ki1 = 5.0f;
 
-// --- VARIABLES VOLÁTILES (ENCODERS) ---
+const float Kp2 = 2.0250f;
+const float Kd2 = 0.0900f;
+const float Ki2 = 3.0f;
+
+// --- VARIABLES VOLÁTILES DE LOS ENCODERS (Rutina de interrupción) ---
 volatile long contadorEncoder1 = 0;
 volatile long contadorEncoder2 = 0;
 
-// --- VARIABLES DEL CONTROLADOR ---
-unsigned long tiempoAnteriorControl = 0;
-const unsigned long PERIODO_CONTROL_US = 20000; // 20 ms = 50 Hz
+// --- VARIABLES MULTIHILO (COMPARTIDAS ENTRE NÚCLEOS) ---
+volatile float q1_filtrado = 0.0f;
+volatile float q2_filtrado = 0.0f;
+volatile float q1_dot_filtrada = 0.0f;
+volatile float q2_dot_filtrada = 0.0f;
 
-float q1_prev = 0.0f;
-float q2_prev = 0.0f;
+SemaphoreHandle_t xMutexVariables = NULL; 
+TaskHandle_t TareaControlHandle = NULL;
 
-bool trackingActivo = false;
-int waypointIndex = -1;
-
+volatile bool trackingActivo = false;
+volatile int waypointIndex = -1;
 unsigned long tiempoUltimaImpresion = 0;
 
 // --- INTERRUPCIONES DE ENCODER (4X) ---
@@ -75,7 +79,6 @@ void IRAM_ATTR ISR_Encoder1_B() {
   if (digitalRead(PIN_E1_A) == digitalRead(PIN_E1_B)) contadorEncoder1++;
   else contadorEncoder1--;
 }
-
 void IRAM_ATTR ISR_Encoder2_A() {
   if (digitalRead(PIN_E2_A) != digitalRead(PIN_E2_B)) contadorEncoder2++;
   else contadorEncoder2--;
@@ -85,20 +88,23 @@ void IRAM_ATTR ISR_Encoder2_B() {
   else contadorEncoder2--;
 }
 
-// --- FUNCIONES DE MOVIMIENTO ---
+// --- FUNCIONES DE MOVIMIENTO (Fieles a la lógica original + Frenado Dinámico Corregido) ---
 void moverMotor1(int velocidad, int direccion) {
-  ledcWrite(CANAL_M1, velocidad);
   if (direccion == 1) { 
+    ledcWrite(CANAL_M1, velocidad);
     digitalWrite(PIN_M1_IN1, HIGH); 
     digitalWrite(PIN_M1_IN2, LOW); 
   } 
   else if (direccion == -1) { 
+    ledcWrite(CANAL_M1, velocidad);
     digitalWrite(PIN_M1_IN1, LOW); 
     digitalWrite(PIN_M1_IN2, HIGH); 
   } 
   else { 
-    digitalWrite(PIN_M1_IN1, LOW); 
-    digitalWrite(PIN_M1_IN2, LOW); 
+    // FRENADO DINÁMICO CORREGIDO L298N: ENA (PWM) debe estar HIGH para frenar
+    ledcWrite(CANAL_M1, 1023); 
+    digitalWrite(PIN_M1_IN1, HIGH); 
+    digitalWrite(PIN_M1_IN2, HIGH); 
   }
 }
 
@@ -112,158 +118,93 @@ void moverMotor2(int velocidad, int direccion) {
     ledcWrite(CANAL_M2_L, velocidad); 
   } 
   else { 
-    ledcWrite(CANAL_M2_R, 0); 
-    ledcWrite(CANAL_M2_L, 0); 
+    // FRENADO DINÁMICO CORREGIDO IBT-2: Activar ambos lados a 1023
+    ledcWrite(CANAL_M2_R, 1023); 
+    ledcWrite(CANAL_M2_L, 1023); 
   }
 }
 
-// Función auxiliar para signo
-float sign(float val) {
-  return (val > 0.0f) ? 1.0f : ((val < 0.0f) ? -1.0f : 0.0f);
-}
-
-// Función auxiliar para signo suave (soft-sign)
 float signo_suave(float valor, float umbral) {
   if (valor > umbral) return 1.0f;
   if (valor < -umbral) return -1.0f;
   return valor / umbral;
 }
 
-void setup() {
-  Serial.begin(115200);
+// =========================================================================
+// --- TAREA NÚCLEO 0: LECTURA ENCODERS + DESACOPLO DE CORREA + FILTRADO ---
+// =========================================================================
+void TareaLecturaAltaVelocidad(void * pvParameters) {
+  float q1_anterior = 0.0f;
+  float q2_anterior = 0.0f;
+  unsigned long tiempoAnteriorLectura = micros();
 
-  pinMode(PIN_M1_IN1, OUTPUT); 
-  pinMode(PIN_M1_IN2, OUTPUT);
-  pinMode(PIN_M2_EN, OUTPUT);  
-  digitalWrite(PIN_M2_EN, HIGH); 
+  for(;;) {
+    unsigned long tiempoActualLectura = micros();
+    float dt = (tiempoActualLectura - tiempoAnteriorLectura) / 1000000.0f;
+    if (dt < 0.001f) dt = 0.001f; 
+    tiempoAnteriorLectura = tiempoActualLectura;
 
-  // Inicialización de canales PWM
-  ledcSetup(CANAL_M1, FRECUENCIA, RESOLUCION);     
-  ledcAttachPin(PIN_M1_PWM, CANAL_M1);
-  ledcSetup(CANAL_M2_R, FRECUENCIA, RESOLUCION);   
-  ledcAttachPin(PIN_M2_RPWM, CANAL_M2_R);
-  ledcSetup(CANAL_M2_L, FRECUENCIA, RESOLUCION);   
-  ledcAttachPin(PIN_M2_LPWM, CANAL_M2_L);
-
-  pinMode(PIN_E1_A, INPUT_PULLUP); 
-  pinMode(PIN_E1_B, INPUT_PULLUP);
-  pinMode(PIN_E2_A, INPUT_PULLUP); 
-  pinMode(PIN_E2_B, INPUT_PULLUP);
-
-  // Adjuntar interrupciones de cuadratura 4X
-  attachInterrupt(digitalPinToInterrupt(PIN_E1_A), ISR_Encoder1_A, CHANGE);
-  attachInterrupt(digitalPinToInterrupt(PIN_E1_B), ISR_Encoder1_B, CHANGE);
-  attachInterrupt(digitalPinToInterrupt(PIN_E2_A), ISR_Encoder2_A, CHANGE);
-  attachInterrupt(digitalPinToInterrupt(PIN_E2_B), ISR_Encoder2_B, CHANGE);
-
-  Serial.println("\n=======================================================");
-  Serial.println("  SISTEMA DE CONTROL DE SEGUIMIENTO 2R - DOBLE HOME");
-  Serial.println("=======================================================");
-  Serial.println("Instrucciones de Calibración:");
-  Serial.println(" 1. Usa Q/A para ajustar el eslabón 1 totalmente horizontal.");
-  Serial.println(" 2. Usa W/S para ajustar el eslabón 2 totalmente horizontal.");
-  Serial.println(" 3. Presiona 'H' para definir el nuevo CERO (0 grados).");
-  Serial.println(" 4. Presiona 'T' para iniciar la trayectoria (Transición suave a Home + Trébol).");
-  Serial.println(" [X] - PARADA DE EMERGENCIA / DETENER MOTORES");
-  Serial.println("=======================================================\n");
-
-  tiempoAnteriorControl = micros();
-  tiempoUltimaImpresion = millis();
-}
-
-void loop() {
-  // LECTURA DE COMANDOS SERIALES
-  if (Serial.available() > 0) {
-    char comando = toupper(Serial.read());
-
-    switch (comando) {
-      case 'X':
-        trackingActivo = false;
-        waypointIndex = -1;
-        moverMotor1(0, 0); 
-        moverMotor2(0, 0);
-        Serial.println("\n[!] MOTORES Y SEGUIMIENTO ABORTADOS.");
-        break;
-
-      case 'T':
-        if (!trackingActivo) {
-          Serial.println("\n>>> INICIANDO SEGUIMIENTO (Transición desde 0,0 a Home de Simulación) <<<");
-          q1_prev = 0.0f;
-          q2_prev = 0.0f;
-          waypointIndex = 0;
-          trackingActivo = true;
-          tiempoAnteriorControl = micros();
-        }
-        break;
-
-      case 'H':
-        if (!trackingActivo) {
-          noInterrupts();
-          contadorEncoder1 = 0;
-          contadorEncoder2 = 0;
-          interrupts();
-          q1_prev = 0.0f;
-          q2_prev = 0.0f;
-          Serial.println("\n*** ENCODERS RESETEADOS A CERO (HORIZONTALES) ***\n");
-        }
-        break;
-
-      // JOGGING MOTOR 1 (Solo si no está en seguimiento)
-      case 'Q':
-        if (!trackingActivo) {
-          moverMotor1(VELOCIDAD_JOG_M1, 1);
-          Serial.println("> Jog M1 Adelante");
-        }
-        break;
-      case 'A':
-        if (!trackingActivo) {
-          moverMotor1(VELOCIDAD_JOG_M1, -1);
-          Serial.println("> Jog M1 Atras");
-        }
-        break;
-
-      // JOGGING MOTOR 2 (Solo si no está en seguimiento)
-      case 'W':
-        if (!trackingActivo) {
-          moverMotor2(VELOCIDAD_JOG_M2, 1);
-          Serial.println("> Jog M2 Adelante");
-        }
-        break;
-      case 'S':
-        if (!trackingActivo) {
-          moverMotor2(VELOCIDAD_JOG_M2, -1);
-          Serial.println("> Jog M2 Atras");
-        }
-        break;
-    }
-  }
-
-  // BUCLE DE CONTROL CRÍTICO A 50 HZ (micros)
-  unsigned long tiempoActual = micros();
-  if (tiempoActual - tiempoAnteriorControl >= PERIODO_CONTROL_US) {
-    // Actualizar tiempo anterior de control (evitando deriva)
-    tiempoAnteriorControl += PERIODO_CONTROL_US;
-
-    // 1. Obtener conteo de encoders en forma atómica
     noInterrupts();
     long copiaEncoder1 = contadorEncoder1;
     long copiaEncoder2 = contadorEncoder2;
     interrupts();
 
-    // 2. Convertir pulsos a ángulos en radianes
-    float q1 = ((float)copiaEncoder1) * (2.0f * PI / PULSOS_REV_ESLABON_1);
-    float q2 = ((float)copiaEncoder2) * (2.0f * PI / PULSOS_REV_ESLABON_2);
+    // Ángulos de motores en la base
+    float theta1 = ((float)copiaEncoder1) * (2.0f * PI / PULSOS_REV_ESLABON_1);
+    float theta2 = ((float)copiaEncoder2) * (2.0f * PI / PULSOS_REV_ESLABON_2);
 
-    // 3. Estimar velocidad con diferenciación numérica cruda (sin retardo de fase)
-    float q1_dot = (q1 - q1_prev) / 0.020f;
-    float q2_dot = (q2 - q2_prev) / 0.020f;
+    // Mapeo geométrico considerando la correa 16:20 (Fórmula de reducción corregida sin duplicación)
+    float q1_inst = theta1; 
+    float q2_inst = (theta2 * (16.0f / 20.0f)) - theta1; 
 
-    q1_prev = q1;
-    q2_prev = q2;
+    float q1_dot_inst = (q1_inst - q1_anterior) / dt;
+    float q2_dot_inst = (q2_inst - q2_anterior) / dt;
+    q1_anterior = q1_inst;
+    q2_anterior = q2_inst;
+
+    // Filtro Pasa-Bajas digital
+    float alpha = 0.20f; 
+    
+    if (xSemaphoreTake(xMutexVariables, pdMS_TO_TICKS(1)) == pdTRUE) {
+      q1_filtrado = q1_inst;
+      q2_filtrado = q2_inst;
+      q1_dot_filtrada = (alpha * q1_dot_inst) + ((1.0f - alpha) * q1_dot_filtrada);
+      q2_dot_filtrada = (alpha * q2_dot_inst) + ((1.0f - alpha) * q2_dot_filtrada);
+      xSemaphoreGive(xMutexVariables);
+    }
+
+    vTaskDelay(pdMS_TO_TICKS(1)); 
+  }
+}
+
+// =========================================================================
+// --- TAREA NÚCLEO 1: LAZO CERRADO PID + GRAVEDAD + ACTUACIÓN (100 Hz) ---
+// =========================================================================
+void TareaControlPID(void * pvParameters) {
+  TickType_t xLastWakeTime = xTaskGetTickCount();
+  const TickType_t xFrequency = pdMS_TO_TICKS(10); 
+
+  static float error_q1_int = 0.0f;
+  static float error_q2_int = 0.0f;
+
+  for(;;) {
+    float q1, q2, q1_dot, q2_dot;
+
+    if (xSemaphoreTake(xMutexVariables, portMAX_DELAY) == pdTRUE) {
+      q1 = q1_filtrado;
+      q2 = q2_filtrado;
+      q1_dot = q1_dot_filtrada;
+      q2_dot = q2_dot_filtrada;
+      xSemaphoreGive(xMutexVariables);
+    }
 
     if (trackingActivo) {
       if (waypointIndex >= 0 && waypointIndex < NUM_WAYPOINTS) {
-        // 4. Leer referencias del archivo .h (PROGMEM)
+        if (waypointIndex == 0) {
+          error_q1_int = 0.0f;
+          error_q2_int = 0.0f;
+        }
+
         float q1_ref     = pgm_read_float(&qd1[waypointIndex]);
         float q2_ref     = pgm_read_float(&qd2[waypointIndex]);
         float q1_dot_ref = pgm_read_float(&qd_dot1[waypointIndex]);
@@ -271,108 +212,196 @@ void loop() {
         float tau_ff1_v  = pgm_read_float(&tau_ff1[waypointIndex]);
         float tau_ff2_v  = pgm_read_float(&tau_ff2[waypointIndex]);
 
-        // 5. Ley de control PD + Gravedad + Feedforward
         float error_q1 = q1_ref - q1;
         float error_q2 = q2_ref - q2;
         float error_qd1 = q1_dot_ref - q1_dot;
         float error_qd2 = q2_dot_ref - q2_dot;
 
-        // 5.5 Verificar límites de seguridad y errores de seguimiento
-        bool limiteViolado = false;
+        // Seguridad Avanzada (Te compañero: Simplificada sin límites de Eslabón 2)
         float q1_deg = q1 * 180.0f / PI;
-        float q2_deg = q2 * 180.0f / PI;
-        float e1_deg = abs(error_q1) * 180.0f / PI;
-        float e2_deg = abs(error_q2) * 180.0f / PI;
-
-        if (q1_deg < -0.1f || q1_deg > 145.1f) {
-          limiteViolado = true;
-          Serial.printf("\n[ERROR CRÍTICO] Límite de Eslabón 1 violado: %.2f deg (permitido [0, 145])\n", q1_deg);
-        }
-        if (waypointIndex < 150 || waypointIndex > NUM_WAYPOINTS - 250) {
-          if (q2_deg < -135.1f || q2_deg > 10.0f) {
-            limiteViolado = true;
-            Serial.printf("\n[ERROR CRÍTICO] Límite de Eslabón 2 en transición/retorno violado: %.2f deg (permitido [-135, 10])\n", q2_deg);
-          }
-        } /*else {
-          if (q2_deg < -135.1f || q2_deg > -94.9f) {
-            limiteViolado = true;
-            Serial.printf("\n[ERROR CRÍTICO] Límite de Eslabón 2 en seguimiento violado: %.2f deg (permitido [-135, -45])\n", q2_deg);
-          }
-        }*/
-        if (e1_deg > 20.0f) {
-          limiteViolado = true;
-          Serial.printf("\n[ERROR CRÍTICO] Error de seguimiento en Eslabón 1 excedido: %.2f deg (máx 20.0 deg)\n", e1_deg);
-        }
-        if (e2_deg > 20.0f) {
-          limiteViolado = true;
-          Serial.printf("\n[ERROR CRÍTICO] Error de seguimiento en Eslabón 2 excedido: %.2f deg (máx 20.0 deg)\n", e2_deg);
-        }
-
-        if (limiteViolado) {
+        if (abs(error_q1)*180.0f/PI > 20.0f || abs(error_q2)*180.0f/PI > 20.0f || q1_deg < -5.0f || q1_deg > 155.0f) {
           trackingActivo = false;
           waypointIndex = -1;
-          moverMotor1(0, 0);
-          moverMotor2(0, 0);
-          Serial.println("[!] EMERGENCIA: LÍMITES EXCEDIDOS\n");
-          return;
+          moverMotor1(0,0); // Detiene y clava freno dinámico
+          moverMotor2(0,0); // Detiene y clava freno dinámico
+          Serial.println("\n[EMERGENCIA] DETENIDO EN SECO POR LÍMITES O ERROR.");
+          continue;
         }
 
-        // Feedback + Feedforward en Nm
-        float G1 = G1_COEF1 * cosf(q1) + G1_COEF2 * cosf(q1 + q2);
-        float G2 = G2_COEF * cosf(q1 + q2);
+        // Integrar error para el término I
+        error_q1_int += error_q1 * 0.010f; // paso fijo de 100 Hz = 10 ms
+        error_q2_int += error_q2 * 0.010f;
 
-        float tau1 = Kp1 * error_q1 + Kd1 * error_qd1 + tau_ff1_v + G1;
-        float tau2 = Kp2 * error_q2 + Kd2 * error_qd2 + tau_ff2_v + G2;
+        // Anti-windup: limitar la contribución integral a max 300 unidades de PWM
+        float max_int_torque1 = 300.0f / K_NM_TO_PWM_1;
+        float max_int_torque2 = 300.0f / K_NM_TO_PWM_2;
+        error_q1_int = constrain(error_q1_int, -max_int_torque1 / Ki1, max_int_torque1 / Ki1);
+        error_q2_int = constrain(error_q2_int, -max_int_torque2 / Ki2, max_int_torque2 / Ki2);
 
-        // Convertir torques ideales a unidades de PWM
+        // El torque de feedforward (tau_ff_v) calculado por MATLAB ya incluye la compensación
+        // nominal de gravedad y fricción. Para evitar doble compensación en el lazo cerrado,
+        // calculamos la ley de control sumando la acción correctora PID y el feedforward:
+        float tau1 = Kp1 * error_q1 + Kd1 * error_qd1 + Ki1 * error_q1_int + tau_ff1_v;
+        float tau2 = Kp2 * error_q2 + Kd2 * error_qd2 + Ki2 * error_q2_int + tau_ff2_v;
+
         float pwm1_ideal = tau1 * K_NM_TO_PWM_1;
         float pwm2_ideal = tau2 * K_NM_TO_PWM_2;
 
-        // 6. Inyectar compensación de fricción online (viscosa y Coulomb suave en ref_vel)
-        float friction_comp1 = B_pwm1 * q1_dot_ref + signo_suave(q1_dot_ref, 0.05f) * C_pwm1;
-        float friction_comp2 = B_pwm2 * q2_dot_ref + signo_suave(q2_dot_ref, 0.05f) * C_pwm2;
+        int u1_pwm = constrain((int)pwm1_ideal, -920, 920);
+        int u2_pwm = constrain((int)pwm2_ideal, -920, 920);
 
-        float pwm1_cmd = pwm1_ideal + friction_comp1;
-        float pwm2_cmd = pwm2_ideal + friction_comp2;
-
-        // 7. Saturation de seguridad
-        int u1_pwm = constrain((int)pwm1_cmd, -1023, 1023);
-        int u2_pwm = constrain((int)pwm2_cmd, -1023, 1023);
-
-        // 8. Actuación física
+        // Actuación física coordinada
         moverMotor1(abs(u1_pwm), (u1_pwm > 0) ? 1 : ((u1_pwm < 0) ? -1 : 0));
         moverMotor2(abs(u2_pwm), (u2_pwm > 0) ? 1 : ((u2_pwm < 0) ? -1 : 0));
 
-        // 9. Monitoreo por puerto serial (cada 240 ms / 12 periodos)
         if (waypointIndex % 12 == 0) {
-          Serial.printf("WP: %5d/%5d | Err1: %6.2f | Err2: %6.2f | PWM1: %5d | PWM2: %5d | ANG1 : %6.2f | ANG2: %6.2f\n",
-                        waypointIndex, NUM_WAYPOINTS, error_q1 * 180.0f / PI, error_q2 * 180.0f / PI, u1_pwm, u2_pwm, q1_deg, q2_deg);
+          Serial.printf("WP: %4d/%4d | Err1: %5.1f | Err2: %5.1f | PWM1: %5d | PWM2: %5d | ANG1: %5.1f | ANG2: %5.1f\n",
+                        waypointIndex, NUM_WAYPOINTS, error_q1*180.0f/PI, error_q2*180.0f/PI, u1_pwm, u2_pwm, q1*180.0f/PI, q2*180.0f/PI);
         }
-
         waypointIndex++;
       } 
       else {
-        // Trayectoria finalizada
-        moverMotor1(0, 0);
-        moverMotor2(0, 0);
+        moverMotor1(0, 0); moverMotor2(0, 0);
         trackingActivo = false;
         waypointIndex = -1;
-        Serial.println("\n*** SEGUIMIENTO COMPLETADO EXITOSAMENTE ***\n");
+        Serial.println("\n** TRAYECTORIA COMPLETA **\n");
       }
     }
+    vTaskDelayUntil(&xLastWakeTime, xFrequency);
   }
+}
 
-  // Impresión de depuración en reposo (cada 500 ms)
-  if (!trackingActivo && millis() - tiempoUltimaImpresion >= 500) {
+// =========================================================================
+// --- EXPERIMENTO DE ESCALÓN PARA IDENTIFICAR TAU DEL MOTOR 2 (1000 Hz) ---
+// =========================================================================
+const int CANT_MUESTRAS_EXP = 150; 
+float exp_tiempo[CANT_MUESTRAS_EXP];
+float exp_velocidad[CANT_MUESTRAS_EXP];
+
+void realizarExperimentoEscalonM2() {
+  Serial.println("\n[!] EXPERIMENTO EN LINEA: Aplicando escalon de 400 PWM al Motor 2...");
+  
+  // Apagar motores inicialmente y esperar a que se detengan por completo
+  moverMotor1(0, 0);
+  moverMotor2(0, 0);
+  delay(1000);
+  
+  // Reset de variables y encoder 2
+  noInterrupts();
+  contadorEncoder2 = 0;
+  interrupts();
+  
+  unsigned long tiempoInicio = micros();
+  unsigned long proximoTiempo = tiempoInicio;
+  float q2_anterior = 0.0f;
+  
+  // Aplicar escalón de tensión (400 PWM, dirección 1)
+  int pwm_escalon = 400; 
+  moverMotor2(pwm_escalon, 1);
+  
+  for (int i = 0; i < CANT_MUESTRAS_EXP; i++) {
+    // Espera activa de alta precisión (1 ms = 1000 us)
+    while (micros() < proximoTiempo) {
+      // Espera activa para exactitud temporal de 1 ms
+    }
+    unsigned long t_actual = micros();
+    proximoTiempo += 1000;
+    
+    // Leer encoder de forma segura
     noInterrupts();
-    long copiaEncoder1 = contadorEncoder1;
     long copiaEncoder2 = contadorEncoder2;
     interrupts();
+    
+    // Angulo de articulación considerando relación correa 16:20
+    float q2_inst = ((float)copiaEncoder2) * (2.0f * PI / PULSOS_REV_ESLABON_2) * (16.0f / 20.0f);
+    
+    float dt = (t_actual - (i == 0 ? tiempoInicio : tiempoInicio + (i - 1) * 1000)) / 1000000.0f;
+    float q2_dot_inst = (i == 0) ? 0.0f : (q2_inst - q2_anterior) / dt;
+    q2_anterior = q2_inst;
+    
+    exp_tiempo[i] = (t_actual - tiempoInicio) / 1000.0f; // Tiempo en ms
+    exp_velocidad[i] = q2_dot_inst;                     // Velocidad en rad/s
+  }
+  
+  // Detener y clavar freno dinámico activo inmediatamente
+  moverMotor2(0, 0);
+  
+  // Imprimir los datos acumulados por Serial en formato de columnas separadas por comas (CSV)
+  Serial.println("--- INICIO DE DATOS EXPERIMENTALES ---");
+  for (int i = 0; i < CANT_MUESTRAS_EXP; i++) {
+    Serial.printf("%.3f,%.4f\n", exp_tiempo[i], exp_velocidad[i]);
+  }
+  Serial.println("--- FIN DE DATOS EXPERIMENTALES ---");
+}
 
-    float deg1 = ((float)copiaEncoder1) * 360.0f / PULSOS_REV_ESLABON_1;
-    float deg2 = ((float)copiaEncoder2) * 360.0f / PULSOS_REV_ESLABON_2;
+void setup() {
+  Serial.begin(115200);
 
-    Serial.printf("[REPOSO] Eslabon 1: %6.2f deg | Eslabon 2: %6.2f deg\n", deg1, deg2);
+  // Configuración de Pines de salida de control direccional e inhibición
+  pinMode(PIN_M1_PWM, OUTPUT); // Declarado explícitamente como salida
+  pinMode(PIN_M1_IN1, OUTPUT); 
+  pinMode(PIN_M1_IN2, OUTPUT);
+  pinMode(PIN_M2_EN, OUTPUT);  
+  digitalWrite(PIN_M2_EN, HIGH); 
+
+  // Configuración canales PWM individuales (API v2.x compatible)
+  ledcSetup(CANAL_M1, FRECUENCIA, RESOLUCION);   ledcAttachPin(PIN_M1_PWM, CANAL_M1);
+  ledcSetup(CANAL_M2_R, FRECUENCIA, RESOLUCION); ledcAttachPin(PIN_M2_RPWM, CANAL_M2_R);
+  ledcSetup(CANAL_M2_L, FRECUENCIA, RESOLUCION); ledcAttachPin(PIN_M2_LPWM, CANAL_M2_L);
+
+  pinMode(PIN_E1_A, INPUT_PULLUP); pinMode(PIN_E1_B, INPUT_PULLUP);
+  pinMode(PIN_E2_A, INPUT_PULLUP); pinMode(PIN_E2_B, INPUT_PULLUP);
+
+  attachInterrupt(digitalPinToInterrupt(PIN_E1_A), ISR_Encoder1_A, CHANGE);
+  attachInterrupt(digitalPinToInterrupt(PIN_E1_B), ISR_Encoder1_B, CHANGE);
+  attachInterrupt(digitalPinToInterrupt(PIN_E2_A), ISR_Encoder2_A, CHANGE);
+  attachInterrupt(digitalPinToInterrupt(PIN_E2_B), ISR_Encoder2_B, CHANGE);
+
+  xMutexVariables = xSemaphoreCreateMutex();
+  
+  // Creación de tareas asignadas estratégicamente a cada núcleo del ESP32
+  xTaskCreatePinnedToCore(TareaLecturaAltaVelocidad, "LecturaFiltro", 4096, NULL, 5, NULL, 0);
+  xTaskCreatePinnedToCore(TareaControlPID, "ControlPID", 8192, NULL, 4, &TareaControlHandle, 1);
+
+  Serial.println("\n--- SISTEMA ASÍNCRONO MULTIHILO OPTIMIZADO CON FRENO ACTIVO ---");
+}
+
+void loop() {
+  if (Serial.available() > 0) {
+    char comando = toupper(Serial.read());
+    if (comando == 'X') {
+      trackingActivo = false; waypointIndex = -1;
+      moverMotor1(0,0); moverMotor2(0,0); // Clava frenos dinámicos inmediatamente
+      Serial.println("\n[!] ABORTADO POR USUARIO (FRENOS APLICADOS).");
+    }
+    if (comando == 'T' && !trackingActivo) {
+      waypointIndex = 0; trackingActivo = true;
+      Serial.println("\n[>] INICIANDO TRÉBOL...");
+    }
+    if (comando == 'H' && !trackingActivo) {
+      noInterrupts(); contadorEncoder1 = 0; contadorEncoder2 = 0; interrupts();
+      Serial.println("\n[*] ENCODERS RESETEADOS.");
+    }
+    if (comando == 'E' && !trackingActivo) {
+      realizarExperimentoEscalonM2();
+    }
+    if (!trackingActivo) {
+      if (comando == 'Q') moverMotor1(VELOCIDAD_JOG_M1, 1);
+      if (comando == 'A') moverMotor1(VELOCIDAD_JOG_M1, -1);
+      if (comando == 'W') moverMotor2(VELOCIDAD_JOG_M2, 1);
+      if (comando == 'S') moverMotor2(VELOCIDAD_JOG_M2, -1);
+    }
+  }
+  
+  if (!trackingActivo && millis() - tiempoUltimaImpresion >= 500) {
+    float q1_v, q2_v;
+    if (xSemaphoreTake(xMutexVariables, pdMS_TO_TICKS(5)) == pdTRUE) {
+      q1_v = q1_filtrado * 180.0f / PI; q2_v = q2_filtrado * 180.0f / PI;
+      xSemaphoreGive(xMutexVariables);
+    }
+    Serial.printf("[REPOSO] Eslabon 1: %6.2f deg | Eslabon 2: %6.2f deg\n", q1_v, q2_v);
     tiempoUltimaImpresion = millis();
   }
+  
+  vTaskDelay(pdMS_TO_TICKS(50)); // Libera CPU en el loop principal
 }

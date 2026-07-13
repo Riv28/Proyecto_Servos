@@ -1,0 +1,144 @@
+=== SEARCH FOR PARAMETERS ===
+--- CONTENT OF PAGE 6 ---
+6 ---
+6
+se consideran perturbaciones no modeladas, compensadas parcialmente por la acción integral del
+PID.
+Sensado:Al emplear encoders incrementales, el sistema carece de posición absoluta inicial, requi-
+riendo calibración manual en un punto de referencia (Homing) antes de cada prueba.
+Etapa de potencia:El desempeño está acotado por las limitaciones térmicas y caídas de tensión
+propias de los drivers utilizados, limitando la validación a las condiciones operativas nominales del
+prototipo.
+5. PARÁMETROS FÍSICOS DEL ROBOT
+Los parámetros geométricos y dinámicos usados en el modelo base se resumen en la Tabla I. Estos
+valores corresponden a la versión actual del modelo MATLAB.
+Tabla I: Parámetros físicos base del robot 2R
+Parámetro Valor Descripción
+l1 0.195 m Longitud del eslabón 1
+l2 0.260 m Longitud del eslabón 2
+m1 0.035 57 kg Masa del eslabón 1
+m2 0.044 45 kg Masa del eslabón 2
+lc1 0.096 997 m Centro de masa del eslabón 1
+lc2 0.130 363 m Centro de masa del eslabón 2
+g9.81 m/s 2 Aceleración gravitacional
+I1 1.1271×10 −4 kg m2 Inercia eslabón 1
+I2 2.5040×10 −4 kg m2 Inercia eslabón 2
+Las inercias se aproximan inicialmente como barras delgadas uniformes:
+I1 = m1l2
+1
+12 , I 2 = m2l2
+2
+12 .(1)
+Esta aproximación de barra delgada se utilizó para la formulación inicial de la ley de control, ya que
+los eslabones poseen masa baja respecto a la capacidad de torque de los motores. No obstante, para la
+validación de espacios inerciales, el sistema fue modelado integralmente en software CAD, lo que permitió
+verificar que la variación de las inercias reales no desplaza al sistema fuera del margen de robustez del
+controlador.
+x
+y
+l1
+l2
+Base
+Codo
+Efector
+q1
+q2
+Robot planar 2R en plano vertical
+Figura 1: Modelo geométrico del robot 2R. El movimiento ocurre en el plano vertical, por lo que el vector
+de gravedad afecta directamente los torques articulares.
+
+
+
+--- CONTENT OF PAGE 7 ---
+7 ---
+7
+6. DISEÑO MECÁNICO Y TRANSMISIÓN
+Una decisión importante del prototipo fue ubicar ambos motores en la base del mecanismo. Con esta
+configuración, el motor del segundo grado de libertad no se monta directamente sobre el eslabón 1. Esto
+reduce la masa móvil, disminuye el torque gravitacional sobre la base y evita que la inercia del motor
+del codo se refleje como carga adicional en el eslabón superior.
+La transmisión del primer motor se considera directa (N 1 = 1). La del segundo motor se implementa
+mediante poleas con relación16 : 20. Debido al acoplamiento cinemático de ubicar ambos motores fijos,
+el ángulo medido en el motor 2 no es igual al ángulo relativo del segundo eslabón. El firmware debe
+descontar el movimiento de la base, calculando la coordenada articular como:
+q2 = 16
+20 θ2 −θ 1.(2)
+De forma general, dada una relación de transmisiónN i y una eficienciaη i, el comportamiento dinámico
+se rige por las relaciones estándar de torque requerido, velocidad e inercia reflejada al eje del motor:
+τm,i = τart,i
+Niηi
+, ω m,i =N i ˙qi, J ref,i = Jart,i
+N 2
+i
++J motor,i +J polea,i.(3)
+Motor 1
+base
+Articulación 1
+q1
+Motor 2
+inferior
+Articulación 2
+q2
+N1 = 1
+16 : 20
+acoplamiento cinemático
+Figura 2: Esquema conceptual de transmisión. El primer eje utiliza relación directa y el segundo requiere
+la corrección de acoplamiento indicada en (2).
+7. MODELADO CINEMÁTICO
+7.1. Cinemática directa
+La cinemática directa permite obtener la posición cartesianap(q) = [x, y] T del efector final a partir de
+los ángulos articulares:
+x=l 1 cos(q1) +l 2 cos(q1 +q 2), y=l 1 sin(q1) +l 2 sin(q1 +q 2).(4)
+Estas ecuaciones se usan en tres momentos del proyecto: para verificar que la trayectoria generada sea
+alcanzable, para reconstruir la trayectoria simulada a partir deq 1(t), q2(t)y para comparar la posición
+real contra la referencia.
+7.2. Jacobiano y velocidades
+El Jacobiano del robot, que relaciona las velocidades en el espacio articular y cartesiano mediante
+˙p=J(q) ˙q, está dado por:
+J(q) =
+
+−l1 sinq 1 −l 2 sin(q1 +q 2)−l 2 sin(q1 +q 2)
+l1 cosq 1 +l 2 cos(q1 +q 2)l 2 cos(q1 +q 2)
+
+.(5)
+A partir deJ(q), la maniobrabilidad de Yoshikawa se evalúa comow(q) =
+p
+det (JJ T ). Un valor bajo
+dew(q)indica cercanía a una singularidad. En simulación, este índice se contrasta con la inercia reflejada
+para comprobar que el trébol no obligue al manipulador a pasar por configuraciones mal condicionadas.
+
+
+
+--- Mentions of parameters on Page 9 ---
+  M11 =m 1l2
+  l2
+  c2 + 2l1lc2 cosq 2
+  l2
+  c2 +l 1lc2 cosq 2
+  +I 2, M 22 =m 2l2
+  Definiendoh=−m 2l1lc2 sinq 2, los términos dinámicosC 1 =h(2 ˙q1 ˙q2 + ˙q2
+  G1 = (m1lc1 +m 2l1)gcosq 1 +m 2lc2gcos(q 1 +q 2)≈0.1189 cosq 1 + 0.0568 cos(q1 +q 2),
+  G2 =m 2lc2gcos(q 1 +q 2)≈0.0568 cos(q 1 +q 2). (14)
+--- Mentions of parameters on Page 12 ---
+  Margen de velocidad27.50rpm26.09rpm
+  del24.6 %y16.0 %, respectivamente, lo que confirma que los motores no se acercan a la saturación.
+--- Mentions of parameters on Page 18 ---
+  τG1,m´ ax= (m1lc1 +m 2l1)g+m 2lc2g≈0.1757 Nm,
+  τG2,m´ ax=m 2lc2g≈0.05685 Nm. (38)
+--- Mentions of parameters on Page 35 ---
+  10max_global_vel1 = 0; max_global_vel2 = 0;
+  24M11 = m1_t *lc1_t^2 + m2_t *(l1^2 + lc2_t^2 + 2 *l1*lc2_t*cos(th2_filt)) +
+  25M12 = m2_t *(lc2_t^2 + l1 *lc2_t*cos(th2_filt)) + I2_t;
+--- Mentions of parameters on Page 36 ---
+  26M22 = m2_t *lc2_t^2 + I2_t;
+  28h_cor = -m2_t *l1*lc2_t*sin(th2_filt);
+  32G1_dyn = (m1_t *lc1_t + m2_t *l1)*g*cos(th1_filt) + m2_t *lc2_t*g*cos(
+  33G2_dyn = m2_t *lc2_t*g*cos(th1_filt + th2_filt);
+  47max_global_vel1 =max(max_global_vel1, max_v1_actual);
+  48max_global_vel2 =max(max_global_vel2, max_v2_actual);
+  8M11 = m1_t *lc1_t^2 + m2_t *(l1^2 + lc2_t^2 + 2 *l1*lc2_t*cos(th2)) + I1_t + I2_t;
+  9M12 = m2_t *(lc2_t^2 + l1 *lc2_t*cos(th2)) + I2_t;
+  10M22 = m2_t *lc2_t^2 + I2_t;
+  13h_coriolis = -m2_t *l1*lc2_t*sin(th2);
+  18G1_dyn = (m1_t *lc1_t + m2_t *l1)*g*cos(th1) + m2_t *lc2_t*g*cos(th1 + th2);
+  19G2_dyn = m2_t *lc2_t*g*cos(th1 + th2);

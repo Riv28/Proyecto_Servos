@@ -1,0 +1,50 @@
+=== PAGE 12 ===
+12 ---
+12
+10.3.1. Resultados de la verificación teórica:Los resultados más relevantes de la simulación se
+resumen en la Tabla III.
+Tabla III: Resultados de la verificación teórica para los motores seleccionados (extraídos de
+caracterizacion_trayectoria_trebol.m).
+Variable Motor 1 / Base Motor 2 / Codo
+Par pico requerido (motor)22.14kgf.cm (2.171N.m)9.59kgf.cm (0.940N.m)
+Par nominal del motor30kgf.cm (2.942N.m)19kgf.cm (1.863N.m)
+Carga respecto al nominal (pico)73.8 % 50.5 %
+Carga respecto al estancamiento (pico)24.6 % 16.0 %
+Carga operativa (pico en curva vel-par)75.0 % 54.1 %
+Margen de torque mínimo7.55kgf.cm8.66kgf.cm
+Velocidad pico requerida9.50rpm (0.99rad/s)10.91rpm (1.14rad/s)
+Velocidad sin carga37rpm37rpm
+Margen de velocidad27.50rpm26.09rpm
+Inercia reflejada promedio1.2×10 −4 kg·m²8.5×10 −5 kg·m²
+Maniobrabilidad mínima85.3 %
+Análisis de los resultados:
+Par:El motor de la base opera al73.8 %de su par nominal en el pico, lo que está muy cerca del
+límite del 75 % impuesto por el factor de seguridad. Esto indica que el motor está correctamente
+dimensionado, operando en su región nominal pero con un margen ajustado. El motor del codo opera
+al50.5 %de su par nominal, con un margen más holgado. La carga respecto al par de estancamiento es
+del24.6 %y16.0 %, respectivamente, lo que confirma que los motores no se acercan a la saturación.
+Carga operativa (curva velocidad-par):La carga operativa máxima es del75.0 %para la base y
+del54.1 %para el codo. Estos valores indican que, a la velocidad real de operación, el motor puede
+entregar el torque requerido sin alcanzar el límite de la curva velocidad-par. El margen de torque
+mínimo (diferencia entre el torque disponible y el torque requerido) es de7.55kgf.cm para la base
+y8.66kgf.cm para el codo, proporcionando un colchón adicional ante perturbaciones.
+Velocidad:Las velocidades requeridas (9.50y10.91rpm) están muy por debajo de la velocidad sin
+carga de los motores (37rpm), con márgenes de27.50y26.09rpm. Esto confirma que la velocidad
+no es un factor limitante y que los motores operan en una región cómoda de su curva de velocidad.
+Inercia reflejada:La inercia reflejada en ambos motores es baja (del orden de10 −4 kg·m²), lo
+que indica que la inercia de los eslabones no representa una carga significativa para los motores,
+facilitando el control y reduciendo los picos de torque durante las aceleraciones.
+Maniobrabilidad:El índice de maniobrabilidad mínimo es del85.3 %, lo que indica que el robot se
+mantiene alejado de configuraciones singulares durante toda la trayectoria. Esto es importante porque
+cerca de una singularidad, los torques requeridos pueden crecer exponencialmente.
+10.4. Conclusión de la selección y validación
+Los motores MY36GP-555 (base) y JGB37-3530-270K (codo) cumplen con los requisitos de par y
+velocidad para la trayectoria crítica, considerando un factor de seguridad del 25 %. La verificación teórica
+mediante el script de caracterización confirma que ambos motores operan dentro de sus límites de par
+y velocidad, con cargas operativas inferiores al 100 % en la curva velocidad-par. La maniobrabilidad
+adecuada garantiza que el robot no se acerque a singularidades, y la baja inercia reflejada facilita el
+control dinámico.
+La Figura 4 muestra la curva velocidad-par de ambos motores junto con los puntos operativos corres-
+pondientes a la trayectoria crítica, donde se observa que todos los puntos se encuentran por debajo de la
+curva límite.
+

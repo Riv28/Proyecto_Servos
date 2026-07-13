@@ -1,0 +1,1770 @@
+--- PAGE 1 ---
+Informe Técnico de Ingeniería: Diseño, Modelado,
+Caracterización y Control de un Robot Planar 2R
+para Seguimiento de Trayectoria tipo Trébol en
+Plano Vertical
+Equipo Triade de Servomecanismos, Ingeniería Mecatrónica
+Universidad Nacional de Colombia, Facultad de Ingeniería
+Profesor: Víctor Hugo Grisales Palacio
+Periodo académico: 2026-1
+Resumen
+Este informe presenta el diseño, modelado, caracterización experimental, simulación e implementación de un
+manipulador robótico planar de dos grados de libertad, configuración 2R, destinado al seguimiento de una trayectoria
+cerrada tipo trébol en plano vertical. El desarrollo integra cinemática directa e inversa, modelado dinámico mediante
+Euler-Lagrange, estimación de caso crítico para dimensionamiento de actuadores, identificación experimental de
+fricción y planta ampliada, y control embebido sobre ESP32. La solución final utiliza generación de trayectorias
+desde MATLAB y ejecución en tiempo real mediante un controlador PID con torque feedforward precalculado. La
+arquitectura embebida se divide en dos tareas FreeRTOS: una tarea de lectura de encoders, desacoplo cinemático y
+filtrado de velocidad, y una tarea de control a 100 Hz encargada del cálculo de torque, conversión a PWM, saturación
+y actuación sobre los drivers. El documento delimita las suposiciones del modelo, justifica matemáticamente las
+gráficas requeridas y define los criterios de validación técnica del sistema.
+Index Terms
+Robot 2R, servomecanismo, Euler-Lagrange, control PID, feedforward, ESP32, trayectoria trébol, fricción
+viscosa, fricción de Coulomb, planta ampliada.
+Índice
+1 Introducción . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 4
+2 Planteamiento del problema . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 4
+3 Objetivos . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 4
+3.1 Objetivo general . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 4
+3.2 Objetivos específicos . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 5
+4 Alcance y limitaciones . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 5
+4.1 Alcance técnico del proyecto . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 5
+4.2 Limitaciones y exclusiones . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 5
+5 Parámetros físicos del robot . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 6
+6 Diseño mecánico y transmisión . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 7
+7 Modelado cinemático . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 7
+7.1 Cinemática directa . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 7
+7.2 Jacobiano y velocidades . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 7
+7.3 Cinemática inversa . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 8
+8 Generación de trayectoria tipo trébol . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 8
+8.1 Restricción de alcance . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 8
+8.2 Fases de movimiento . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 8
+Documento base generado para revisión técnica. Los valores numéricos marcados como pendientes deben reemplazarse con los resultados
+finales exportados por los scripts de MATLAB y las mediciones experimentales definitivas.
+1
+
+--- PAGE 2 ---
+2
+8.3 Escalamiento temporal por curvatura . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 9
+9 Modelado dinámico por Euler-Lagrange . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 9
+9.1 Matriz de inercia . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 9
+9.2 Coriolis y términos centrífugos . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 9
+9.3 Gravedad . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 9
+9.4 Fricción . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 9
+10 Selección y validación de motores . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 10
+10.1 Dimensionamiento a partir del caso crítico . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 10
+10.2 Selección de los motores . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 10
+10.3 Verificación teórica mediante el script de caracterización . . . . . . . . . . . . . . . . . . . . . . . . . . . 11
+10.4 Conclusión de la selección y validación . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 12
+10.5 Evaluación complementaria del conjunto motor–transmisión–trayectoria . . . . . . . . . . . . . . . . . . . 13
+10.6 Conclusión de la selección y validación . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 14
+10.7 Criterio de selección por margen de seguridad . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 14
+10.8 Modelado CAD e integración mecánica . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 14
+11 Caracterización experimental de actuadores . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 15
+11.1 Modelo físico del motor bajo PWM y Zona Muerta . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 16
+11.2 Extracción de la velocidad terminal y modelo de Coulomb . . . . . . . . . . . . . . . . . . . . . . . . . . 16
+11.3 Formulación por mínimos cuadrados . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 17
+11.4 Mapeo experimental torque-PWM y conversión de unidades . . . . . . . . . . . . . . . . . . . . . . . . . 18
+11.5 Corrección por transmisión y modelo final de simulación . . . . . . . . . . . . . . . . . . . . . . . . . . . 18
+12 Identificación de planta ampliada . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 19
+12.1 Obtención de la ganancia estáticaK ω . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 19
+12.2 Obtención de la constante de tiempoT i . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 20
+12.3 Identificación experimental de las plantas ampliadas . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 21
+12.4 Plantas ampliadas de posición . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 22
+13 Diseño de control . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 22
+13.1 Modelo de control usado en simulación . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 22
+13.2 Criterio matemático para obtenerK p yK d . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 23
+13.3 Control implementado en ESP32 . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 24
+13.4 Compensación de perturbaciones de montaje . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 24
+13.5 Torque feedforward . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 24
+13.6 Anti-windup y saturación . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 25
+14 Diseño de implementación en ESP32 . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 25
+14.1 Lectura de encoders y conversión de pulsos . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 25
+14.2 Distribución por núcleos . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 27
+14.3 Conversión de torque a PWM en firmware . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 28
+14.4 Implementación de las constantes torque–PWM en firmware . . . . . . . . . . . . . . . . . . . . . . . . . 28
+14.5 Recalibración manual . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 29
+14.6 Integración con drivers . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 29
+14.7 Resumen funcional de la implementación . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 29
+15 Resultados Experimentales y Validación . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 29
+15.1 Criterios de evaluación . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 30
+15.2 Trayectoria real del efector final . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 31
+15.3 Repetibilidad de trayectorias tipo trébol . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 31
+16 Discusión técnica . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 32
+17 Conclusiones . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 32
+18 Proceso . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 33
+18.1 Gestión de Proyecto . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 33
+18.2 Trabajo Colaborativo . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 33
+18.3 Proceso de Aprendizaje . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 33
+18.4 Recomendaciones . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 34
+Apéndice A: Parámetros y constantes del sistema . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 35
+Apéndice B: Fragmentos de código del proyecto . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 35
+B.1 MATLAB . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 35
+
+--- PAGE 3 ---
+3
+B.2 ESP32 . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 37
+Apéndice C: Evidencias gráficas y experimentales . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 37
+Apéndice D: Deducción del perfil polinomial quíntico . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 38
+Apéndice E: Hojas técnicas de los actuadores . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 39
+Apéndice F: Deducción por mínimos cuadrados del modelo de fricción . . . . . . . . . . . . . . . . . . . . . . . . . . 39
+Apéndice G: Procedimiento de validación final . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 40
+Referencias . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 40
+
+--- PAGE 4 ---
+4
+1. INTRODUCCIÓN
+La validación técnica de un sistema mecatrónico no consiste únicamente en verificar que el prototipo
+se mueve. En un servomecanismo robótico, la validación debe demostrar que la estructura mecánica,
+los actuadores, la electrónica de potencia, el sistema de sensado y el algoritmo de control trabajan de
+manera coherente frente a las exigencias dinámicas del movimiento. En este proyecto se desarrolla un
+robot planar de dos grados de libertad, configuración 2R, que opera en el plano vertical y ejecuta una
+trayectoria cerrada tipo trébol estilizado.
+A diferencia de un mecanismo que opera en un plano horizontal, en el plano vertical la gravedad genera
+torques dependientes de la postura. Por esta razón, el diseño no puede basarse solamente en la geometría de
+la trayectoria. Es necesario relacionar la posición deseada del efector final con las coordenadas articulares,
+calcular velocidades y aceleraciones, estimar los torques requeridos, seleccionar los motores según sus
+hojas técnicas, caracterizar experimentalmente la fricción, identificar la planta ampliada y, finalmente,
+implementar un controlador en tiempo real.
+El sistema final se concibe como una cadena de ingeniería completa: MATLAB genera la trayectoria
+de referencia, calcula perfiles articulares, velocidades y torques feedforward; la ESP32 ejecuta el lazo
+de control físico usando encoders incrementales, control PID, saturación de PWM y freno dinámico; los
+drivers de potencia convierten la señal de control en accionamiento bidireccional para los motores de
+corriente continua con reductora.
+2. PLANTEAMIENTO DEL PROBLEMA
+El problema central consiste en lograr que el efector final de un robot 2R trace una trayectoria cerrada
+tipo trébol en un plano vertical, manteniendo continuidad geométrica y dinámica, sin exceder los límites
+de torque, velocidad y corriente de los actuadores. El sistema debe resolver tres dificultades principales.
+Primero, la trayectoria cartesiana debe convertirse en referencias articulares mediante cinemática inversa,
+evitando discontinuidades angulares, configuraciones no alcanzables y singularidades. Segundo, los torques
+requeridos no son constantes; dependen de la postura, la aceleración, la fricción y el acoplamiento dinámico
+entre eslabones. Tercero, la implementación física presenta efectos no ideales como zona muerta de PWM,
+fricción de Coulomb, cuantización de encoder, pérdidas mecánicas en transmisión y saturación de la etapa
+de potencia.
+Por tanto, el proyecto requiere una metodología que conecte matemáticamente trayectoria, cinemática,
+dinámica, caracterización de actuadores, planta ampliada, control y validación experimental. Por tanto, el
+proyecto requiere una metodología integral que conecte matemáticamente la trayectoria, la cinemática, la
+dinámica, la caracterización de actuadores, la planta ampliada, el control y la validación experimental,
+garantizando así un desempeño robusto del prototipo físico.
+3. OBJETIVOS
+El propósito de este análisis es validar que el robot 2R diseñado puede ejecutar la trayectoria objetivo
+dentro de condiciones seguras y medibles. La validación se enfoca en los siguientes aspectos:
+3.1. Objetivo general
+Diseñar, modelar, implementar y validar un servomecanismo planar de dos grados de libertad, con-
+figuración 2R, para el seguimiento de una trayectoria tipo trébol en plano vertical mediante modelado
+cinemático-dinámico, caracterización experimental de actuadores y control embebido en ESP32.
+
+--- PAGE 5 ---
+5
+3.2. Objetivos específicos
+1 Modelar la cinemática directa e inversa del robot 2R para transformar la trayectoria cartesiana del
+trébol en referencias articulares continuas.
+2 Formular el modelo dinámico mediante Euler-Lagrange, incluyendo matriz de inercia, términos
+centrífugos/Coriolis, gravedad y fricción.
+3 Generar una trayectoria tipo trébol con escala, rotación y velocidad definidas, incorporando fases de
+transición, aproximación, seguimiento y retorno.
+4 Realizar un análisis de caso crítico mediante barrido paramétrico para encontrar los máximos reque-
+rimientos de torque, velocidad y aceleración.
+5 Validar los motores seleccionados comparando los requerimientos de torque y velocidad contra sus
+datos de fabricante y contra el margen operativo experimental.
+6 Caracterizar experimentalmente la zona muerta, fricción viscosa, fricción de Coulomb y constantes
+de conversión torque-PWM.
+7 Identificar la planta ampliada de cada articulación como relación entre entrada PWM y salida angular.
+8 Implementar en ESP32 un control PID con feedforward, lectura de encoders, desacoplo por transmi-
+sión, filtrado de velocidad, saturación y freno dinámico.
+9 Validar mediante simulación y pruebas físicas el error angular, error cartesiano, torque aplicado,
+PWM, carga operativa y estabilidad del sistema.
+4. ALCANCE Y LIMITACIONES
+4.1. Alcance técnico del proyecto
+El presente proyecto abarca el diseño, modelado, implementación y validación de un prototipo funcional
+de robot planar de configuración 2R, destinado a operar exclusivamente en un plano vertical. El sistema
+está orientado al seguimiento de una trayectoria cerrada tipo trébol estilizado, generada desde MATLAB
+y ejecutada físicamente mediante un microcontrolador ESP32 en lazo cerrado.
+El alcance técnico y funcional se fundamenta en los siguientes pilares:
+Desarrollo mecánico y cinemático:Construcción de una base fija y dos eslabones rígidos, con
+accionamiento inferior transmitido por poleas y correas para reducir la masa móvil. Incluye la
+formulación de la cinemática directa e inversa.
+Generación de trayectoria:Parametrización polar de una curva tipo trébol con escala, rotación
+y velocidad modificables, estructurada en fases (calibración, aproximación, seguimiento cíclico y
+retorno).
+Modelado dinámico:Aplicación del formalismo de Euler-Lagrange, priorizando la gravedad como
+término dominante, junto con los efectos inerciales, centrífugos, de Coriolis y un modelo experimental
+de fricción.
+Caracterización de actuadores:Identificación empírica de la zona muerta, fricción viscosa, fricción
+de Coulomb y mapeo torque-PWM del conjunto motor-transmisión.
+Control y electrónica:Implementación de una arquitectura multitarea en ESP32 (frecuencia de
+control a 100 Hz), combinando un controlador PID con torquefeedforwardprecalculado, integrando
+lectura de encoders en cuadratura y accionamiento de potencia diferenciado.
+4.2. Limitaciones y exclusiones
+Para delimitar los criterios de evaluación, se establecen las siguientes restricciones:
+Entorno y carga:El análisis se restringe a un plano bidimensional vertical. No se contemplan
+movimientos fuera del plano, torsiones estructurales, ni manipulación de cargas externas significativas.
+Modelo mecánico y de fricción:Se asumen eslabones rígidos. Fenómenos complejos como la
+flexibilidad estructural, elbacklashde los engranajes, la fricción de Stribeck o variaciones térmicas
+
+--- PAGE 6 ---
+6
+se consideran perturbaciones no modeladas, compensadas parcialmente por la acción integral del
+PID.
+Sensado:Al emplear encoders incrementales, el sistema carece de posición absoluta inicial, requi-
+riendo calibración manual en un punto de referencia (Homing) antes de cada prueba.
+Etapa de potencia:El desempeño está acotado por las limitaciones térmicas y caídas de tensión
+propias de los drivers utilizados, limitando la validación a las condiciones operativas nominales del
+prototipo.
+5. PARÁMETROS FÍSICOS DEL ROBOT
+Los parámetros geométricos y dinámicos usados en el modelo base se resumen en la Tabla I. Estos
+valores corresponden a la versión actual del modelo MATLAB.
+Tabla I: Parámetros físicos base del robot 2R
+Parámetro Valor Descripción
+l1 0.195 m Longitud del eslabón 1
+l2 0.260 m Longitud del eslabón 2
+m1 0.035 57 kg Masa del eslabón 1
+m2 0.044 45 kg Masa del eslabón 2
+lc1 0.096 997 m Centro de masa del eslabón 1
+lc2 0.130 363 m Centro de masa del eslabón 2
+g9.81 m/s 2 Aceleración gravitacional
+I1 1.1271×10 −4 kg m2 Inercia eslabón 1
+I2 2.5040×10 −4 kg m2 Inercia eslabón 2
+Las inercias se aproximan inicialmente como barras delgadas uniformes:
+I1 = m1l2
+1
+12 , I 2 = m2l2
+2
+12 .(1)
+Esta aproximación de barra delgada se utilizó para la formulación inicial de la ley de control, ya que
+los eslabones poseen masa baja respecto a la capacidad de torque de los motores. No obstante, para la
+validación de espacios inerciales, el sistema fue modelado integralmente en software CAD, lo que permitió
+verificar que la variación de las inercias reales no desplaza al sistema fuera del margen de robustez del
+controlador.
+x
+y
+l1
+l2
+Base
+Codo
+Efector
+q1
+q2
+Robot planar 2R en plano vertical
+Figura 1: Modelo geométrico del robot 2R. El movimiento ocurre en el plano vertical, por lo que el vector
+de gravedad afecta directamente los torques articulares.
+
+--- PAGE 7 ---
+7
+6. DISEÑO MECÁNICO Y TRANSMISIÓN
+Una decisión importante del prototipo fue ubicar ambos motores en la base del mecanismo. Con esta
+configuración, el motor del segundo grado de libertad no se monta directamente sobre el eslabón 1. Esto
+reduce la masa móvil, disminuye el torque gravitacional sobre la base y evita que la inercia del motor
+del codo se refleje como carga adicional en el eslabón superior.
+La transmisión del primer motor se considera directa (N 1 = 1). La del segundo motor se implementa
+mediante poleas con relación16 : 20. Debido al acoplamiento cinemático de ubicar ambos motores fijos,
+el ángulo medido en el motor 2 no es igual al ángulo relativo del segundo eslabón. El firmware debe
+descontar el movimiento de la base, calculando la coordenada articular como:
+q2 = 16
+20 θ2 −θ 1.(2)
+De forma general, dada una relación de transmisiónN i y una eficienciaη i, el comportamiento dinámico
+se rige por las relaciones estándar de torque requerido, velocidad e inercia reflejada al eje del motor:
+τm,i = τart,i
+Niηi
+, ω m,i =N i ˙qi, J ref,i = Jart,i
+N 2
+i
++J motor,i +J polea,i.(3)
+Motor 1
+base
+Articulación 1
+q1
+Motor 2
+inferior
+Articulación 2
+q2
+N1 = 1
+16 : 20
+acoplamiento cinemático
+Figura 2: Esquema conceptual de transmisión. El primer eje utiliza relación directa y el segundo requiere
+la corrección de acoplamiento indicada en (2).
+7. MODELADO CINEMÁTICO
+7.1. Cinemática directa
+La cinemática directa permite obtener la posición cartesianap(q) = [x, y] T del efector final a partir de
+los ángulos articulares:
+x=l 1 cos(q1) +l 2 cos(q1 +q 2), y=l 1 sin(q1) +l 2 sin(q1 +q 2).(4)
+Estas ecuaciones se usan en tres momentos del proyecto: para verificar que la trayectoria generada sea
+alcanzable, para reconstruir la trayectoria simulada a partir deq 1(t), q2(t)y para comparar la posición
+real contra la referencia.
+7.2. Jacobiano y velocidades
+El Jacobiano del robot, que relaciona las velocidades en el espacio articular y cartesiano mediante
+˙p=J(q) ˙q, está dado por:
+J(q) =
+
+−l1 sinq 1 −l 2 sin(q1 +q 2)−l 2 sin(q1 +q 2)
+l1 cosq 1 +l 2 cos(q1 +q 2)l 2 cos(q1 +q 2)
+
+.(5)
+A partir deJ(q), la maniobrabilidad de Yoshikawa se evalúa comow(q) =
+p
+det (JJ T ). Un valor bajo
+dew(q)indica cercanía a una singularidad. En simulación, este índice se contrasta con la inercia reflejada
+para comprobar que el trébol no obligue al manipulador a pasar por configuraciones mal condicionadas.
+
+--- PAGE 8 ---
+8
+7.3. Cinemática inversa
+La cinemática inversa transforma cada punto cartesiano de la trayectoria[x, y]T en los ángulos requeridos
+q1, q2. DefiniendoD= (x 2+y 2−l2
+1−l2
+2)/(2l1l2), y seleccionando la rama de "codo abajo" para el prototipo,
+las ecuaciones resultan en:
+q2 = atan2
+
+−
+√
+1−D 2, D
+
+, q 1 = atan2(y, x)−atan2 (l2 sinq 2, l1 +l 2 cosq 2).(6)
+El signo negativo de la raíz enq 2 fija la rama cinemática, evitando cambios bruscos de configuración
+durante el seguimiento del trébol. En MATLAB se aplica además la funciónunwrappara eliminar saltos
+artificiales de2π.
+8. GENERACIÓN DE TRAYECTORIA TIPO TRÉBOL
+La trayectoria objetivo se define mediante una curva polar desplazada al espacio de trabajo seguro. La
+forma base se expresa comor(ϕ) =a+bcos(nϕ), con coordenadas cartesianas localesx 0(ϕ) =r(ϕ) cosϕ
+yy 0(ϕ) =r(ϕ) sinϕ. Para el prototipo, se parametriza conL trebol = 0.20 m,b=L trebol/8ya= 3b. La
+trayectoria se escala y rota mediante:
+xr
+yr
+
+=S
+
+cosβ−sinβ
+sinβcosβ
+ 
+x0
+y0
+
++
+
+xc
+yc
+
+.(7)
+En el archivo de configuración se consideran valores base comon= 7,S= 1.25,β= 45 ◦,x c = 0.18 m
+yy c = 0.25 m. El análisis de caso crítico barrerá múltiples escenarios.
+8.1. Restricción de alcance
+Para garantizar la viabilidad cinemática y evitar regiones no deseadas, cada punto de la trayectoria debe
+cumplir estrictamente:
+|l1 −l 2| ≤
+p
+x2 +y 2 ≤l 1 +l 2, x >0, y >0.(8)
+8.2. Fases de movimiento
+El movimiento no inicia directamente sobre la trayectoria cíclica para evitar cambios bruscos en
+velocidad y aceleración que producirían vibraciones y esfuerzos sobre la transmisión. Por ello, se dividió
+en cinco fases (Figura 3):
+1 Transición desde la referencia de calibración mecánica hasta la posición Home.
+2 Aproximación desde Home hasta el inicio de la trayectoria tipo trébol.
+3 Seguimiento de la trayectoria cíclica.
+4 Retorno desde el final de la trayectoria hasta Home.
+5 Retorno desde Home hasta la referencia de calibración.
+Figura 3: Secuencia general de movimiento implementada para evitar arranques bruscos y proteger la
+transmisión mecánica.
+
+--- PAGE 9 ---
+9
+En lugar de interpolar directamente el efector final, las transiciones se generan en el espacio articular
+q(t) =q i+s(σ)(qf −qi), dondeσ=t/Tes el tiempo normalizado. Para garantizar posiciones, velocidades
+y aceleraciones nulas en los extremos (σ= 0yσ= 1), se implementó un perfil polinomial quíntico:
+s(σ) = 10σ 3 −15σ 4 + 6σ5, ˙q(t) = ∆q
+T s′(σ), ¨q(t) = ∆q
+T 2 s′′(σ).(9)
+El desglose de las condiciones de frontera se detalla en el Apéndice D. Dado que las derivadass ′ ys ′′
+son nulas enσ= 0yσ= 1, se asegura que ˙qy ¨qinicien y terminen en reposo. Esto previene picos de
+torque dinámico (el cual depende directamente de ¨q), mitigando vibraciones estructurales y protegiendo
+las poleas ubicadas en la base.
+8.3. Escalamiento temporal por curvatura
+Para evitar aceleraciones inviables en regiones de alta curvaturaκ, la velocidad se modula localmente
+definiendo una velocidad relativav rel, que reescala el tiempo de cada segmento∆t i:
+κ= |x′y′′ −y ′x′′|
+((x′)2 + (y′)2)3/2 , v rel = 1
+1 +cκ ,∆t i,esc = ∆si
+vrel,i
+ TtotalP
+i ∆ti
+
+.(10)
+9. MODELADO DINÁMICO POREULER-LAGRANGE
+El modelo dinámico del robot se obtiene a partir del formalismo de Euler-Lagrange d
+dt
+
+∂L
+∂˙qi
+
+− ∂L
+∂qi
+=τ i,
+conL=T−V. La forma estándar del robot 2R se expresa como:
+M(q) ¨q+C(q, ˙q) ˙q+G(q) +F( ˙q) =τ.(11)
+9.1. Matriz de inercia
+La matriz de inerciaM(q)es simétrica y sus componentes son:
+M11 =m 1l2
+c1 +m 2
+ 
+l2
+1 +l 2
+c2 + 2l1lc2 cosq 2
+
++I 1 +I 2,
+M12 =m 2
+ 
+l2
+c2 +l 1lc2 cosq 2
+
++I 2, M 22 =m 2l2
+c2 +I 2. (12)
+9.2. Coriolis y términos centrífugos
+Definiendoh=−m 2l1lc2 sinq 2, los términos dinámicosC 1 =h(2 ˙q1 ˙q2 + ˙q2
+2)yC 2 =−h˙q 2
+1 se agrupan
+en la matriz de Coriolis y fuerzas centrífugas:
+C(q, ˙q) =
+
+h˙q2 h( ˙q1 + ˙q2)
+−h˙q1 0
+
+.(13)
+9.3. Gravedad
+Como el robot opera en el plano vertical, el vector gravitacional es dominante. Con los parámetros
+de la Tabla I, los componentes analíticos y sus valores numéricos aproximados en N m (usados para la
+compensaciónfeedforwarden elfirmware) son:
+G1 = (m1lc1 +m 2l1)gcosq 1 +m 2lc2gcos(q 1 +q 2)≈0.1189 cosq 1 + 0.0568 cos(q1 +q 2),
+G2 =m 2lc2gcos(q 1 +q 2)≈0.0568 cos(q 1 +q 2). (14)
+9.4. Fricción
+La fricción se modela como una combinación de fricción viscosa y fricción de Coulomb suavizada:
+Fi( ˙qi) =B i ˙qi +C i tanh
+ ˙qi
+ϵ
+
+.(15)
+Se empleatanh(·)en lugar desgn(·)para evitar discontinuidades numéricas alrededor de la velocidad
+cero y reducir oscilaciones indeseadas en la señal de control.
+
+--- PAGE 10 ---
+10
+10. SELECCIÓN Y VALIDACIÓN DE MOTORES
+La selección de los actuadores en este proyecto se desarrolló en dos fases, respondiendo a la necesidad
+logística de adquirir el hardware antes de la manufactura final del prototipo:
+1Dimensionamiento a partir del caso crítico:
+Se realizó un barrido paramétrico con el scriptcaso_critico.mpara encontrar la combinación de
+escala, número de pétalos, velocidad y rotación que maximiza los requerimientos de par y velocidad
+en las articulaciones.
+2Verificación y validación teórica:
+Una vez seleccionados los motores, se introdujeron sus parámetros en el script de caracterización
+caracterizacion_trayectoria_trebol.mpara simular la trayectoria crítica y verificar
+que los motores cumplen con los requisitos de par y velocidad en toda la trayectoria, incluyendo el
+análisis de la curva velocidad-par y el margen operativo.
+10.1. Dimensionamiento a partir del caso crítico
+El scriptcaso_critico.mrealiza un barrido exhaustivo sobre los parámetros de la trayectoria (escala
+S, número de pétalosn, velocidad de avancevy rotaciónβ) para encontrar el escenario que maximiza
+el par y la velocidad requeridos en cada articulación. Este barrido se justifica porque la trayectoria tipo
+trébol presenta una curvatura variable; dependiendo de la escala y el número de pétalos, las aceleraciones
+requeridas pueden variar significativamente, afectando directamente los torques dinámicos.
+La estructura principal del barrido paramétrico se conserva en el Apéndice B.1, Listado 1. En esta
+sección se presentan únicamente el criterio de búsqueda y los resultados obtenidos, para mantener el flujo
+de validación de motores centrado en la interpretación técnica.
+Los resultados del barrido para el prototipo se resumen en la Tabla II.
+Tabla II: Resultados del barrido paramétrico para el caso crítico.
+Variable Motor 1 / Base Motor 2 / Codo
+Escala críticaS1.25
+Pétalos críticosn7
+Velocidad críticav0.100 m/s
+Rotación críticaβ14.3°
+Par pico requerido (articulación)22.14kgf.cm (2.171N.m)9.59kgf.cm (0.940N.m)
+Velocidad pico requerida9.50rpm (0.99rad/s)10.91rpm (1.14rad/s)
+Aceleración pico requerida10.39rad/s²13.67rad/s²
+10.2. Selección de los motores
+Basándose en los requerimientos del caso crítico y aplicando el factor de seguridad del 25 %, se
+seleccionaron los siguientes motores con reductora:
+10.2.1. Motor MY36GP-555:El motor MY36GP-555 se seleccionó como motor de alta reducción
+para una de las articulaciones principales. De la hoja técnica provista (ver Apéndice E) se toma la versión
+de relación218 : 1, cuya velocidad sin carga es aproximadamente 37 rpm, velocidad nominal 30 rpm,
+torque nominal 30 kgf cm y torque máximo/ultimate de 90 kgf cm a 12 V. En unidades SI:
+τnom,M Y36= 30(0.0980665) = 2.942 N m,(16)
+τstall,M Y36 = 90(0.0980665) = 8.826 N m.(17)
+
+--- PAGE 11 ---
+11
+10.2.2. Motor JGB37-3530-270K:El motor JGB37-3530-270K se reporta con alimentación de 24 V,
+reducción270 : 1, velocidad sin carga de 37 rpm, velocidad nominal de 28 rpm, torque nominal de
+19 kgf cm y torque de estancamiento de 60 kgf cm (ver especificaciones detalladas en el Apéndice E). En
+unidades SI:
+τnom,JGB = 19(0.0980665) = 1.863 N m,(18)
+τstall,JGB = 60(0.0980665) = 5.884 N m.(19)
+La verificación del factor de seguridad para el par se realiza comparando el par pico requerido en el
+motor con el par nominal (o de estancamiento) y confirmando que se cumple el margen de seguridad.
+Para la base:
+τreq,1 = 2.171N.m≤0.75×2.942N.m= 2.207N.m (20)
+Para el codo:
+τreq,2 = 0.940N.m≤0.75×1.863N.m= 1.397N.m (21)
+Ambas condiciones se cumplen con un margen estrecho pero suficiente para la base (el requerimiento
+es prácticamente igual al 75 % del par nominal) y con un margen más amplio para el codo. La verificación
+de la velocidad se realiza de manera análoga, comparando la velocidad pico requerida en el motor con el
+75 % de la velocidad sin carga:
+ωreq,1 = 9.50rpm≤0.75×37rpm= 27.75rpm (22)
+ωreq,2 = 10.91rpm≤0.75×37rpm= 27.75rpm (23)
+Ambas velocidades requeridas están muy por debajo del límite del 75 %, lo que indica que la velocidad
+no es un factor limitante en este diseño.
+10.3. Verificación teórica mediante el script de caracterización
+Una vez seleccionados los motores, se introdujeron sus parámetros en el scriptcaracterizacion_trayectoria_trebol.m
+para realizar una verificación teórica más detallada. Este script simula la trayectoria completa (incluyendo
+las fases de aproximación y retorno) y calcula, para cada instante de tiempo:
+ILos torques requeridos en las articulaciones mediante el modelo dinámico inverso.
+IILos torques requeridos en los ejes de los motores, teniendo en cuenta la relación de transmisión y
+la eficiencia.
+IIILas velocidades de los motores, considerando la relación de transmisión.
+IVEl porcentaje de carga respecto al par nominal y al par de estancamiento.
+VEl porcentaje de carga operativa, que evalúa si el motor puede entregar el torque requerido a la
+velocidad real de operación utilizando la curva velocidad-par.
+La rutina de verificación implementada en MATLAB se incluye en el Apéndice B.1, Listado 2. En el
+cuerpo del informe se mantienen las variables evaluadas y los resultados de validación, de modo que la
+discusión permanezca enfocada en el cumplimiento de los actuadores seleccionados.
+
+--- PAGE 12 ---
+12
+10.3.1. Resultados de la verificación teórica:Los resultados más relevantes de la simulación se
+resumen en la Tabla III.
+Tabla III: Resultados de la verificación teórica para los motores seleccionados (extraídos de
+caracterizacion_trayectoria_trebol.m).
+Variable Motor 1 / Base Motor 2 / Codo
+Par pico requerido (motor)22.14kgf.cm (2.171N.m)9.59kgf.cm (0.940N.m)
+Par nominal del motor30kgf.cm (2.942N.m)19kgf.cm (1.863N.m)
+Carga respecto al nominal (pico)73.8 % 50.5 %
+Carga respecto al estancamiento (pico)24.6 % 16.0 %
+Carga operativa (pico en curva vel-par)75.0 % 54.1 %
+Margen de torque mínimo7.55kgf.cm8.66kgf.cm
+Velocidad pico requerida9.50rpm (0.99rad/s)10.91rpm (1.14rad/s)
+Velocidad sin carga37rpm37rpm
+Margen de velocidad27.50rpm26.09rpm
+Inercia reflejada promedio1.2×10 −4 kg·m²8.5×10 −5 kg·m²
+Maniobrabilidad mínima85.3 %
+Análisis de los resultados:
+Par:El motor de la base opera al73.8 %de su par nominal en el pico, lo que está muy cerca del
+límite del 75 % impuesto por el factor de seguridad. Esto indica que el motor está correctamente
+dimensionado, operando en su región nominal pero con un margen ajustado. El motor del codo opera
+al50.5 %de su par nominal, con un margen más holgado. La carga respecto al par de estancamiento es
+del24.6 %y16.0 %, respectivamente, lo que confirma que los motores no se acercan a la saturación.
+Carga operativa (curva velocidad-par):La carga operativa máxima es del75.0 %para la base y
+del54.1 %para el codo. Estos valores indican que, a la velocidad real de operación, el motor puede
+entregar el torque requerido sin alcanzar el límite de la curva velocidad-par. El margen de torque
+mínimo (diferencia entre el torque disponible y el torque requerido) es de7.55kgf.cm para la base
+y8.66kgf.cm para el codo, proporcionando un colchón adicional ante perturbaciones.
+Velocidad:Las velocidades requeridas (9.50y10.91rpm) están muy por debajo de la velocidad sin
+carga de los motores (37rpm), con márgenes de27.50y26.09rpm. Esto confirma que la velocidad
+no es un factor limitante y que los motores operan en una región cómoda de su curva de velocidad.
+Inercia reflejada:La inercia reflejada en ambos motores es baja (del orden de10 −4 kg·m²), lo
+que indica que la inercia de los eslabones no representa una carga significativa para los motores,
+facilitando el control y reduciendo los picos de torque durante las aceleraciones.
+Maniobrabilidad:El índice de maniobrabilidad mínimo es del85.3 %, lo que indica que el robot se
+mantiene alejado de configuraciones singulares durante toda la trayectoria. Esto es importante porque
+cerca de una singularidad, los torques requeridos pueden crecer exponencialmente.
+10.4. Conclusión de la selección y validación
+Los motores MY36GP-555 (base) y JGB37-3530-270K (codo) cumplen con los requisitos de par y
+velocidad para la trayectoria crítica, considerando un factor de seguridad del 25 %. La verificación teórica
+mediante el script de caracterización confirma que ambos motores operan dentro de sus límites de par
+y velocidad, con cargas operativas inferiores al 100 % en la curva velocidad-par. La maniobrabilidad
+adecuada garantiza que el robot no se acerque a singularidades, y la baja inercia reflejada facilita el
+control dinámico.
+La Figura 4 muestra la curva velocidad-par de ambos motores junto con los puntos operativos corres-
+pondientes a la trayectoria crítica, donde se observa que todos los puntos se encuentran por debajo de la
+curva límite.
+
+--- PAGE 13 ---
+13
+Figura 4: Curva velocidad-par de los motores seleccionados y puntos operativos durante la trayectoria
+crítica.
+Este proceso de selección y validación, basado en el caso crítico y en la simulación dinámica, asegura
+que los actuadores elegidos son capaces de ejecutar la trayectoria deseada de manera confiable, incluso
+en las condiciones más exigentes.
+10.5. Evaluación complementaria del conjunto motor–transmisión–trayectoria
+Como complemento a la validación de torque y velocidad de los actuadores, se analizó la variación de
+la inercia reflejada y de la maniobrabilidad del manipulador durante la trayectoria evaluada.
+La inercia reflejada representa la carga inercial equivalente observada desde el eje de cada actuador. Su
+valor depende de las propiedades inerciales de los eslabones, de la postura del robot y de las relaciones
+de transmisión. Una mayor inercia reflejada implica que el motor debe proporcionar un esfuerzo superior
+durante las fases de aceleración y desaceleración.
+Por otra parte, la maniobrabilidad es un indicador cinemático asociado al Jacobiano del manipulador.
+Aunque no depende directamente de las características de los motores, permite identificar configuraciones
+cercanas a singularidades, en las cuales pueden aumentar considerablemente las velocidades articulares y,
+por consiguiente, las exigencias sobre los actuadores.
+La Fig. 5 muestra la evolución de ambas magnitudes. Su análisis permite identificar las zonas de
+la trayectoria que presentan mayor exigencia dinámica y verificar que el robot permanezca alejado de
+configuraciones cinemáticas desfavorables.
+Figura 5: Evolución de la inercia reflejada en los actuadores y de la maniobrabilidad del manipulador
+durante la trayectoria evaluada.
+Los resultados complementan el dimensionamiento de los motores, ya que permiten relacionar los re-
+querimientos de torque y velocidad con la carga inercial equivalente y con el condicionamiento cinemático
+del robot.
+
+--- PAGE 14 ---
+14
+10.6. Conclusión de la selección y validación
+Los motores MY36GP-555 (base) y JGB37-3530-270K (codo) cumplen con los requisitos de par y
+velocidad para la trayectoria crítica, considerando un factor de seguridad del 25 %. La verificación teórica
+mediante el script de caracterización confirma que ambos motores operan dentro de sus límites de par
+y velocidad, con cargas operativas inferiores al 100 % en la curva velocidad-par. La maniobrabilidad
+adecuada garantiza que el robot no se acerque a singularidades, y la baja inercia reflejada facilita el
+control dinámico.
+La Figura 4 muestra la curva velocidad-par de ambos motores junto con los puntos operativos corres-
+pondientes a la trayectoria crítica, donde se observa que todos los puntos se encuentran por debajo de la
+curva límite.
+Este proceso de selección y validación, basado en el caso crítico y en la simulación dinámica, asegura
+que los actuadores elegidos son capaces de ejecutar la trayectoria deseada de manera confiable, incluso
+en las condiciones más exigentes.
+10.7. Criterio de selección por margen de seguridad
+El criterio de diseño exige que el torque requerido por el caso crítico sea menor que el torque disponible
+con margen de seguridad:
+τreq,i ≤0.75τ disp,i.(24)
+El factor0.75corresponde a un margen de seguridad del 25 %. Además, no basta comparar contra torque
+de estancamiento; se debe revisar la curva velocidad-torque. Para un motor DC se usa una aproximación
+lineal:
+τdisp(ω) =τ stall
+
+1− |ω|
+ωnl
+
+,(25)
+conω nl la velocidad sin carga. La carga operativa porcentual queda:
+%Carga= 100 |τm|
+τdisp(ωm) .(26)
+La gráfica de carga en curva velocidad-torque es obligatoria porque demuestra si el motor puede entregar
+el torque requerido a la velocidad real de operación, no solamente en reposo.
+10.8. Modelado CAD e integración mecánica
+Una vez validados los actuadores mediante el criterio de margen de seguridad, el paso intermedio y
+fundamental antes de la caracterización física fue el diseño mecánico del manipulador. Para garantizar
+que los eslabones soportaran las cargas requeridas y alojaran correctamente los motores seleccionados, se
+desarrolló un modelo tridimensional (CAD) del sistema 2R.
+El proceso de diseño computacional se ejecutó en dos fases estratégicas:
+Modelado colaborativo:Se empleó el software Onshape para la creación inicial de las piezas en
+la nube. Esto permitió el trabajo simultáneo del equipo de ingeniería en la definición geométrica de
+los eslabones, la base de anclaje y los alojamientos para la transmisión.
+Parametrización y cálculo inercial:El ensamble preliminar fue migrado a Autodesk Fusion. En
+este entorno se finalizó la parametrización de restricciones, se asignaron las propiedades físicas de los
+materiales (polímeros de impresión 3D) y se extrajeron los parámetros inerciales definitivos (masas,
+centros de masa y tensores de inercia) indispensables para el modelado dinámico de Euler-Lagrange.
+
+--- PAGE 15 ---
+15
+Figura 6: Modelo CAD del manipulador 2R finalizado en software de diseño. Se aprecia la base, los
+eslabones y la disposición ortogonal de los motorreductores con sus respectivos acoples.
+El ensamble virtual validó la viabilidad espacial del diseño, comprobando la ausencia de colisiones
+mecánicas durante el barrido de los espacios articulares. A partir de este modelo se procedió con la
+manufactura del prototipo físico, el cual fue posteriormente sometido a la etapa de pruebas experimentales.
+11. CARACTERIZACIÓN EXPERIMENTAL DE ACTUADORES
+La caracterización experimental de actuadores constituye una etapa central del proyecto, ya que permite
+reemplazar los valores ideales de la hoja técnica por parámetros reales medidos sobre el prototipo. En
+un sistema robótico 2R en plano vertical, los motores no solo deben vencer la inercia de los eslabones,
+sino también el peso propio del mecanismo, la fricción interna de los motorreductores, las pérdidas de
+transmisión por poleas y la zona muerta deldriver.
+El punto de partida es la ecuación dinámica general del manipuladorM(q) ¨q+C(q, ˙q) ˙q+G(q) +
+F( ˙q) =τ. Para una articulación individuali, el torque se desglosa en sus componentes inercial, de
+Coriolis/centrífugo, gravitacional y de fricción:
+τi =τ I,i +τ C,i +τ G,i +τ F,i.(27)
+Para aislar el torque de fricciónτ F,i, las pruebas experimentales se realizan en condiciones de velocidad
+terminal, donde la aceleración tiende a cero (¨qi ≈0). Además, al caracterizar cada eje de manera individual
+y a velocidades moderadas, los términos de acoplamiento se consideran despreciables. Esto reduce el
+modelo físico a:
+τI,i =J i ¨qi ≈0,
+τC,i ≈0,
+τm,i −τ G,i ≈τ F,i.
+(28)
+La gravedad no se elimina del modelo, sino que se mantiene constante durante el ensayo (o se descuenta)
+mediante el montaje físico inferior y la transmisión por poleas, permitiendo que la prueba no se contamine
+con fuerzas variables.
+
+--- PAGE 16 ---
+16
+11.1. Modelo físico del motor bajo PWM y Zona Muerta
+El motor DC se describe mediante sus ecuaciones eléctricas y mecánicas acopladas. Dado que el sistema
+es accionado por undrivercon PWM de 10 bits (P W M m´ ax= 1023), el voltaje promedio aplicado y la
+dinámica del motor en régimen estacionario ( dii
+dt ≈0, dωi
+dt ≈0) se definen como:
+Vi(t) =R iii(t) +L i
+dii(t)
+dt +K e,iωi(t) =⇒V i ≈ P W Mi
+1023 Vbus,i,
+τm,i(t) =K t,iii(t).
+(29)
+Para iniciar el movimiento, el torque generado debe superar la fricción estática y las cargas residuales
+(|τm,i| ≥ |τF,s,i|+|τ load,i|). En unidades de la señal de control, esto define lazona muertadel sistema
+(|P W Mi| ≥P W Mdead,i).
+Experimentalmente, aplicando niveles crecientes de PWM, se identificaron los siguientes umbrales de
+arranque sostenido:
+P W Mdead,1 = 577, P W M dead,2 = 135.(30)
+El valor significativamente mayor del primer eje indica que la articulación de la base presenta una
+mayor resistencia de arranque, coherente con la carga equivalente que soporta.
+(a) Eslabón 1: Umbral de fricción estática≈577PWM.
+ (b) Eslabón 2: Umbral de fricción estática≈135PWM.
+Figura 7: Identificación experimental de la zona muerta para ambos actuadores.
+11.2. Extracción de la velocidad terminal y modelo de Coulomb
+Una vez superada la zona muerta, la fricción en movimiento sostenido se modela mediante la combi-
+nación de fricción viscosa (proporcional a la velocidad) y de Coulomb (constante direccional):
+τF,i(ωi) =B iωi +C i sgn(ωi).(31)
+Dado que la variable de mando es la señal PWM, el primer ajuste se realiza determinando el esfuerzo
+de control necesario para sostener una velocidad angularω i:
+P W Mi =B P W M,iωi +C P W M,isgn(ωi).(32)
+Para obtener los pares experimentales, se excitó cada motor con escalones de PWM. Para evitar la
+contaminación de los datos con el régimen transitorio de aceleración, se extrajeron únicamente las muestras
+que cumplieron el criterio de estado estacionario|ω i[k]| ≥0.85|ωi|m´ ax, calculando la velocidad media
+como:
+
+--- PAGE 17 ---
+17
+¯ωi = 1
+Nss
+X
+k∈Sss
+ωi[k].(33)
+(a) Perfiles de velocidad del eje 1.
+ (b) Perfiles de velocidad del eje 2.
+Figura 8: Respuestas temporales para extraer la velocidad terminal de ambos actuadores.
+11.3. Formulación por mínimos cuadrados
+Con los pares experimentales(¯ωi, P W Mi), se plantea la regresión lineal múltipley=Xθestructurando
+las matrices de observaciones y parámetros como:
+y=
+
+
+P W M1
+...
+P W MN
+
+ , X=
+
+
+ω1 sgn(ω1)
+... ...
+ωN sgn(ωN )
+
+ ,θ=
+
+BP W M
+CP W M
+
+.(34)
+La solución analítica de mínimos cuadrados esθ= (X T X) −1X T y. Sin embargo, para garantizar mayor
+estabilidad numérica, la implementación en MATLAB utilizó el operador\:
+θ=X\y.(35)
+Los modelos experimentales identificados para ambos actuadores resultaron en:
+P W M1 = 130.1927ω 1 + 577 sgn(ω1),
+P W M2 = 328.2523ω 2 + 135 sgn(ω2). (36)
+El salto enω= 0es inherente a la funciónsgn(ω)y representa físicamente la resistencia estática de
+la zona muerta.
+(a) Ajuste PWM–velocidad (Eje 1).
+ (b) Ajuste PWM–velocidad (Eje 2).
+Figura 9: Identificación experimental del modelo viscoso-Coulomb para ambos actuadores.
+
+--- PAGE 18 ---
+18
+Como validación física intermedia, el modelo identificado puede expresarse en voltaje promedio aplicado
+por eldriversustituyendo (32) en (29):
+Vi =
+ Vbus,i
+1023 BP W M,i
+
+| {z }
+BV,i
+ωi +
+ Vbus,i
+1023 CP W M,i
+
+| {z }
+CV,i
+sgn(ωi).(37)
+11.4. Mapeo experimental torque-PWM y conversión de unidades
+Para que el modelo de fricción sea útil en la validación dinámica, los esfuerzos deben traducirse
+de PWM aNm. Esto se logró mediante una prueba de equilibrio gravitacional con el robot extendido
+horizontalmente, donde el torque puede calcularse geométricamente:
+τG1,m´ ax= (m1lc1 +m 2l1)g+m 2lc2g≈0.1757 Nm,
+τG2,m´ ax=m 2lc2g≈0.05685 Nm. (38)
+Aplicando los PWM experimentales necesarios para sostener estas posturas (P W M hold,1 = 580y
+P W Mhold,2 = 136), las constantes de mapeoK P W M→N m,iresultan:
+KP W M→N m,1= 0.1757
+580 ≈3.0297×10 −4 Nm
+PWM =⇒K N m→P W M,1≈3300.66 PWM
+Nm ,
+KP W M→N m,2= 0.05685
+136 ≈4.1798×10 −4 Nm
+PWM =⇒K N m→P W M,2≈2392.46 PWM
+Nm .
+(39)
+Escalando los parámetrosB P W MyC P W Mencontrados en (36) con estas constantes, se obtienen los
+coeficientes de fricción definitivos en unidades físicas:
+B1 = 130.1927×K P W M→N m,1≈0.03944 Nm
+rad/s , C 1 = 577×K P W M→N m,1≈0.17481 Nm,
+B2 = 328.2523×K P W M→N m,2≈0.13720 Nm
+rad/s , C 2 = 135×K P W M→N m,2≈0.05643 Nm.
+(40)
+11.5. Corrección por transmisión y modelo final de simulación
+Dado que los actuadores están fijos en la base inferior, la relación de transmisiónN i =ω m,i/ωq,i
+modifica la interacción mecánica. En la baseN 1 ≈1, pero en el codo la polea introduceN 2 = 1.25,
+requiriendo que la cinemática articular y los torques sean corregidos medianteτ q,i =N iηiτm,i.
+Finalmente, para incorporar el modelo experimental de pérdidas en la dinámica computacional (??) sin
+generar inestabilidad numérica por la discontinuidad delsgn(·), se implementó una aproximación continua
+utilizando la tangente hiperbólica con una banda de transiciónϵ= 0.02:
+F( ˙q) =
+
+B1 ˙q1 +C 1 tanh
+  ˙q1
+ϵ
+
+B2 ˙q2 +C 2 tanh
+  ˙q2
+ϵ
+
+
+.(41)
+Esta caracterización cierra la brecha entre el modelo matemático ideal y el comportamiento del con-
+junto motor-transmisión-carga real, alimentando tanto la simulación en MATLAB como el cálculo del
+feedforwarden el microcontrolador.
+
+--- PAGE 19 ---
+19
+12. IDENTIFICACIÓN DE PLANTA AMPLIADA
+La planta ampliada no corresponde únicamente al motor DC aislado. En este proyecto se define como
+el sistema físico completo comprendido entre la señal de control generada por la ESP32 y la variable
+angular medida por los encoders:
+P W M→Driver→M otorreductor→T ransmisin→Articulacin→Encoder.(42)
+Esta definición es importante porque el comportamiento real del sistema no depende solamente del
+motor, sino también de la etapa de potencia, la reducción mecánica, la transmisión por poleas, la carga
+articular, la fricción y la cuantización de los encoders.
+Para cada eje se aproxima inicialmente una planta de velocidad de primer orden:
+Gω,i(s) = Ωi(s)
+Ui(s) = Kω,i
+Tis+ 1 ,(43)
+dondeU i(s)representa la entrada PWM efectiva,Ω i(s)la velocidad angular medida,K ω,i la ganancia
+estática velocidad–PWM yT i la constante de tiempo dinámica del eje.
+Como la posición angular es la integral de la velocidad:
+Qi(s) = 1
+s Ωi(s),(44)
+la planta de posición queda:
+Gq,i(s) = Qi(s)
+Ui(s) = Kω,i
+s(Tis+ 1) .(45)
+12.1. Obtención de la ganancia estáticaK ω
+La gananciaK ω,i se obtiene a partir de la caracterización estacionaria PWM–velocidad. En la sección
+de caracterización se obtuvo el modelo:
+P W Mi =B P W M,iωi +C P W M,isgn(ωi).(46)
+Descontando el término constante asociado a zona muerta y fricción seca, se define el PWM efectivo
+como:
+P W Mef f,i=P W Mi −C P W M,isgn(ωi).(47)
+Por tanto:
+P W Mef f,i=B P W M,iωi.(48)
+Despejando la velocidad:
+ωi = 1
+BP W M,i
+P W Mef f,i.(49)
+Así, la ganancia estática de velocidad queda:
+Kω,i = 1
+BP W M,i
+.(50)
+Para el eje 1:
+Kω,1 = 1
+130.1927 = 0.00768 rad/s
+P W M.(51)
+
+--- PAGE 20 ---
+20
+Para el eje 2:
+Kω,2 = 1
+328.2523 = 0.00305 rad/s
+P W M.(52)
+Estos valores no corresponden a la constante torque–PWM. Representan la ganancia estática entre PWM
+efectivo y velocidad angular en régimen estacionario.
+12.2. Obtención de la constante de tiempoT i
+La constante de tiempoT i no se obtiene directamente de la relación estacionaria PWM–velocidad. Este
+parámetro debe identificarse a partir de la respuesta temporal del eje ante una entrada escalón de PWM,
+aplicada con el controlador desactivado.
+Para una entrada escalón de amplitudP W M ef f,i, la respuesta ideal de velocidad de una planta de
+primer orden está dada por:
+ωi(t) =K ω,iP W Mef f,i
+ 
+1−e −t/Ti
+
+.(53)
+El valor estacionario correspondiente es:
+ωss,i =K ω,iP W Mef f,i.(54)
+Al normalizar la respuesta con respecto a su valor estacionario se obtiene:
+ωi(t)
+ωss,i
+= 1−e −t/Ti.(55)
+Por definición, cuandot=T i:
+ωi(Ti)
+ωss,i
+= 1−e −1 = 0.6321.(56)
+Por tanto, la constante de tiempo corresponde al instante en que la velocidad alcanza aproximadamente
+el63.2 %de su valor estacionario:
+ωi(Ti) = 0.632ω ss,i.(57)
+Para identificar formalmenteT i se debe analizar la gráfica de velocidad angular en función del tiempo:
+tvs.ω i(t).(58)
+La posición angularq i(t)no es la variable más adecuada para aplicar directamente el criterio del63.2 %,
+porque ante una entrada PWM constante la posición no converge a un valor estacionario, sino que continúa
+creciendo como la integral de la velocidad.
+La duración del registro experimental debe ser suficiente para observar la aproximación de la velocidad
+a su valor estacionario. Como criterio práctico, se recomienda cubrir al menos cuatro constantes de tiempo:
+Tregistro,i ≥4T i.(59)
+Ent= 4T i, una planta ideal de primer orden alcanza aproximadamente:
+1−e −4 = 0.9817,(60)
+equivalente al98.17 %de su valor final.
+
+--- PAGE 21 ---
+21
+12.3. Identificación experimental de las plantas ampliadas
+Para identificar la dinámica de cada eje se aplicó una entrada escalón de PWM con el controlador
+desactivado y se registró la velocidad angular mediante los encoders incrementales.
+La adquisición se configuró a una frecuencia de muestreo de:
+fs = 1 kHz,(61)
+correspondiente a un periodo de muestreo de:
+Ts = 1 ms.(62)
+Esta resolución temporal permite observar adecuadamente la dinámica rápida de los actuadores. Sin
+embargo, la duración total del registro debe seleccionarse en función de la constante de tiempo de cada
+eje.
+Con los valores identificados, las ventanas mínimas recomendadas son:
+4T1 = 4(0.0797) = 0.3188 s,(63)
+4T2 = 4(0.0109) = 0.0436 s.(64)
+Por esta razón, para representar la respuesta completa del primer eje se considera una ventana aproxi-
+mada de 0.35 s, mientras que para el segundo eje resulta suficiente una ventana aproximada de 0.05 s.
+Si el registro experimental original del primer eje tuvo una duración de únicamente 150 ms, debe tenerse
+en cuenta que dicho intervalo corresponde aproximadamente a:
+0.150
+0.0797 = 1.88T1,(65)
+por lo que la respuesta habría alcanzado solo aproximadamente:
+1−e −0.150/0.0797 ≈0.848,(66)
+es decir, el84.8 %del valor estacionario. En tal caso, la estimación deT 1 debe considerarse preliminar,
+obtenerse mediante ajuste completo del modelo o repetirse utilizando una ventana de adquisición más
+extensa.
+A partir de las respuestas temporales y de las ganancias estáticasK ω,i obtenidas durante la caracteri-
+zación estacionaria, se identificaron las siguientes funciones de transferencia de velocidad:
+Gω,1(s) = Ω1(s)
+P W Mef f,1(s) = 0.00768
+0.0797s+ 1 .(67)
+Gω,2(s) = Ω2(s)
+P W Mef f,2(s) = 0.00305
+0.0109s+ 1 .(68)
+
+--- PAGE 22 ---
+22
+Eje 1: planta ampliada de velocidad
+Gω,1(s) = 0.00768
+0.0797s+ 1
+0 5·10 −2 0.1 0.15 0.2 0.25 0.3 0.35
+0
+0.5
+1
+T1 = 0.0797 s
+0.632ω ss,1
+t[s]
+ω1/ωss,1
+Modelo identificado
+Primer orden
+(a) Respuesta normalizada del eje 1.
+Eje 2: planta ampliada de velocidad
+Gω,2(s) = 0.00305
+0.0109s+ 1
+0 0.5 1 1.5 2 2.5 3 3.5 4 4.5 5
+·10−2
+0
+0.5
+1
+T2 = 0.0109 s
+0.632ω ss,2
+t[s]
+ω2/ωss,2
+Modelo identificado
+Primer orden
+(b) Respuesta normalizada del eje 2.
+Figura 10: Respuestas normalizadas de los modelos de primer orden identificados para las plantas
+ampliadas de velocidad. Las líneas horizontales representan el63.2 %de la velocidad estacionaria y las
+líneas verticales indican las constantes de tiempoT 1 = 0.0797 syT 2 = 0.0109 s. Las curvas corresponden
+a los modelos identificados; los datos experimentales pueden superponerse posteriormente como puntos
+de medición.
+12.4. Plantas ampliadas de posición
+Como la posición angular corresponde a la integral de la velocidad:
+Qi(s) = 1
+s Ωi(s),(69)
+las funciones de transferencia de posición quedan definidas como:
+Gq,1(s) = Q1(s)
+P W Mef f,1(s) = 0.00768
+s(0.0797s+ 1) .(70)
+Gq,2(s) = Q2(s)
+P W Mef f,2(s) = 0.00305
+s(0.0109s+ 1) .(71)
+Estas plantas representan la relación entre el PWM efectivo aplicado a cada accionamiento y la posición
+angular medida en la articulación, suponiendo condiciones iniciales nulas y una aproximación lineal local
+del sistema.
+13. DISEÑO DE CONTROL
+13.1. Modelo de control usado en simulación
+En MATLAB se utiliza un modelo dinámico del robot para simular el seguimiento de trayectoria, anali-
+zar saturación y generar torques feedforward. En esta etapa se emplea una ley tipo PD con compensación
+de gravedad y fricción:
+τcmd =K p(qref −q) +K d( ˙qref − ˙q) +G(q) +F( ˙qref ).(72)
+
+--- PAGE 23 ---
+23
+Esta ley permite evaluar si el sistema dinámico puede seguir la trayectoria sin exigir torques superiores
+a los límites físicos de los actuadores.
+13.2. Criterio matemático para obtenerK p yK d
+Para explicar el origen de las ganancias proporcionales y derivativas, se aproxima cada articulación
+localmente como un sistema inercial desacoplado:
+Jeq,i ¨qi =τ i.(73)
+Si se aplica un controlador PD:
+τi =K p,iei +K d,i ˙ei,(74)
+con:
+ei =q ref,i −q i,˙e i = ˙qref,i −˙qi,(75)
+la dinámica del error toma la forma:
+Jeq,i ¨ei +K d,i ˙ei +K p,iei = 0.(76)
+Dividiendo entreJ eq,i:
+¨ei + Kd,i
+Jeq,i
+˙ei + Kp,i
+Jeq,i
+ei = 0.(77)
+Se compara con el polinomio característico deseado de segundo orden:
+s2 + 2ζωns+ω 2
+n = 0.(78)
+Por comparación directa:
+Kp,i =J eq,iω2
+n,(79)
+Kd,i = 2ζω nJeq,i.(80)
+En el script de simulación se tomó como inercia nominal una aproximación de la matriz de inercia del
+robot en una postura representativa. Posteriormente,ω n se ajustó iterativamente para reducir el RMSE
+angular sin producir saturación de torque. El amortiguamiento se seleccionó cercano aζ= 1para obtener
+una respuesta rápida sin oscilaciones excesivas.
+
+--- PAGE 24 ---
+24
+13.3. Control implementado en ESP32
+El prototipo físico presenta efectos que no se capturan completamente en el modelo: zona muerta
+variable, holgura mecánica, elasticidad de transmisión, pequeñas desalineaciones de montaje, ruido en la
+lectura del encoder y cambios de fricción. Por ello, en la ESP32 se implementó un control PID con torque
+feedforward:
+τP ID,i=K p,iei +K d,i ˙ei +K i,i
+Z
+ei dt.(81)
+El torque total aplicado por el controlador es:
+τcmd,i =τ P ID,i+τ f f,i.(82)
+El término integral no se añadió en la simulación principal para evitar aumentar innecesariamente
+el orden del modelo, pero sí se implementó en hardware porque permite corregir errores persistentes
+asociados a fricción, zona muerta y perturbaciones de montaje.
+Las ganancias implementadas fueron:
+Tabla IV: Ganancias PID implementadas en el firmware
+EjeK p Kd Ki
+1 6.3380 0.2817 5.0
+2 2.0250 0.0900 3.0
+Las gananciasK p yK d provienen del diseño dinámico basado en inercia equivalente y ajuste de
+frecuencia natural. Las gananciasK i se ajustaron experimentalmente en el prototipo para reducir error
+estacionario, evitando que la acción integral dominara el control.
+13.4. Compensación de perturbaciones de montaje
+El montaje físico introduce efectos no modelados: pequeñas inclinaciones, desalineación de poleas,
+elasticidad de correa, juego mecánico y vibraciones. Estos efectos se agrupan como una perturbación
+equivalente:
+M(q) ¨q+C(q, ˙q) ˙q+G(q) +F( ˙q) +d m(t) =τ,(83)
+donded m(t)representa perturbaciones del montaje. En el control, dichas perturbaciones se compensan
+parcialmente mediante:
+1) acción integral del PID;
+2) saturación y anti-windup;
+3) filtrado digital de velocidad;
+4) torque feedforward calculado desde MATLAB;
+5) recalibración manual antes de iniciar la trayectoria.
+13.5. Torque feedforward
+El torque feedforward se calcula en MATLAB a partir del modelo dinámico completo:
+τf f=M(q ref ) ¨qref +C(q ref , ˙qref ) ˙qref +G(q ref ) +F( ˙qref ).(84)
+Este término anticipa el esfuerzo necesario para seguir la trayectoria. La ventaja del feedforward es
+que reduce el trabajo del PID: el controlador no tiene que generar todo el torque a partir del error, sino
+que solo corrige diferencias entre el modelo y el prototipo real.
+
+--- PAGE 25 ---
+25
+13.6. Anti-windup y saturación
+Como la ESP32 finalmente actúa sobre PWM y no sobre torque continuo ilimitado, el torque calculado
+se convierte a PWM mediante:
+P W Mi =K N m→P W M,iτcmd,i.(85)
+Luego se aplica saturación:
+ui = sat(P W Mi,−920,920).(86)
+El límite±920se selecciona por debajo del máximo de 10 bits:
+P W Mm´ ax= 1023.(87)
+Esto evita operar el driver permanentemente en saturación completa.
+La acción integral se limita para evitar acumulación excesiva cuando el actuador satura:
+|τI,i| ≤ 300
+KN m→P W M,i
+.(88)
+MATLAB
+qd,˙qd, τf f
+Σ PID τ→P W M Driver + Motor
+Encoder
+qd,˙qd
+q,˙q
+τf f
+Figura 11: Estructura de control implementada. MATLAB genera referencias y torque feedforward; la
+ESP32 ejecuta PID, convierte torque a PWM y actúa sobre los drivers.
+14. DISEÑO DE IMPLEMENTACIÓN ENESP32
+La implementación embebida se realizó sobre una ESP32 usando FreeRTOS. La ventaja de esta
+plataforma es que permite separar tareas críticas en dos núcleos: un núcleo se encarga de la lectura
+rápida de encoders y estimación de estado; el otro ejecuta el control PID, la conversión torque–PWM y
+la actuación sobre los drivers.
+14.1. Lectura de encoders y conversión de pulsos
+Los motores usan encoders incrementales de fase AB. Aunque algunas hojas técnicas reportaban valores
+distintos de pulsos básicos, la verificación experimental mostró que ambos encoders se comportan como
+sensores de aproximadamente 11 pulsos básicos por vuelta del motor antes de reducción. Al usar lectura
+en cuadratura 4X, el número de cuentas se multiplica por cuatro.
+Para el motor 1, con reducción218 : 1:
+CP R1,teo = 11·4·218 = 9592.(89)
+Para el motor 2, con reducción270 : 1:
+CP R2,teo = 11·4·270 = 11880.(90)
+
+--- PAGE 26 ---
+26
+Como el segundo eje usa transmisión por poleas16 : 20, la relación equivalente para la articulación se
+corrige con:
+N2 = 20
+16 = 1.25.(91)
+Por tanto, el número efectivo de cuentas por vuelta articular del segundo eje se aproxima como:
+CP R2,q =CP R2,teoN2 = 11880(1.25) = 14850.(92)
+Sin embargo, en el prototipo final se realizó un ajuste fino comparando la lectura del encoder contra
+desplazamientos angulares reales observados visualmente y mediante retroalimentación del movimiento.
+Como resultado de esta calibración práctica, se corrigieron las constantes efectivas de conteo usadas por
+el firmware. Los valores finales implementados fueron:
+CP R1,cal = 9052(93)
+CP R2,cal = 16000(94)
+Estos valores corresponden a las constantes finales obtenidas después del ajuste fino del sistema físico.
+En particular, para el segundo motor se evitó duplicar la reducción mecánica en el conteo del encoder,
+ya que la relación de poleas16 : 20se aplica posteriormente en la ecuación de conversión articular. Por
+esta razón, el firmware usa:
+// --- CONSTANTES DE ENCODERS
+// Corregido: Pulsos del motor 2 sin duplicar reducción
+const float PULSOS_REV_ESLABON_1 = 9052.0f;
+const float PULSOS_REV_ESLABON_2 = 16000.0f;
+// Directos del motor 2
+// reducción 16:20 aplicada en fórmula
+La diferencia entre los valores teóricos y los valores calibrados no invalida el modelo. Al contrario,
+representa la corrección necesaria para adaptar el modelo matemático al prototipo real, compensando
+tolerancias de reducción, transmisión por poleas, montaje mecánico, juego en acoples, referencia manual
+inicial y resolución efectiva de lectura de los encoders.
+La conversión general de pulsos a ángulo es:
+θi[k] = 2π
+CP Ri,cal
+Ni[k],(95)
+dondeN i[k]es el conteo acumulado del encoder yCP R i,cal es el valor calibrado usado en el firmware.
+Para el primer eje:
+q1 =θ 1.(96)
+Para el segundo eje, considerando la polea y el hecho de queq 2 es relativo al primer eslabón:
+q2 = 16
+20 θ2 −q 1.(97)
+La velocidad angular se calcula por diferencia finita:
+˙qi[k] = qi[k]−q i[k−1]
+∆t .(98)
+Luego se aplica un filtro digital de primer orden:
+
+--- PAGE 27 ---
+27
+˙qf,i[k] =α˙qi[k] + (1−α) ˙qf,i[k−1],(99)
+con:
+α= 0.20.(100)
+Este filtro reduce el ruido generado por la derivación numérica de los pulsos del encoder.
+14.2. Distribución por núcleos
+La ESP32 se organiza en dos tareas principales.
+14.2.1. Núcleo 0: sensado y estimación de estado:El núcleo 0 ejecuta la tarea de lectura rápida. Sus
+funciones son:
+1) leer los encoders incrementales mediante interrupciones en cuadratura;
+2) copiar contadores de forma segura;
+3) convertir pulsos a ángulos de motor;
+4) aplicar la corrección de transmisión;
+5) calcularq 1,q 2,˙q 1 y˙q 2;
+6) filtrar la velocidad;
+7) publicar el estado mediante variables compartidas protegidas por mutex.
+Esta tarea trabaja con un periodo aproximado de lectura de 1 ms, lo cual permite mantener actualizada
+la retroalimentación sin bloquear el lazo de control.
+14.2.2. Núcleo 1: control y actuación:El núcleo 1 ejecuta la tarea de control. Su periodo es:
+Ts = 0.01s, f s = 100Hz.(101)
+En cada ciclo de control, la ESP32:
+1) lee el estado realq i,˙qi desde las variables compartidas;
+2) lee desde memoria de programa los valoresq d,i,˙q d,i yτ f f,igenerados por MATLAB;
+3) calcula errores de posición y velocidad;
+4) actualiza el término integral con limitación anti-windup;
+5) calcula el torque total;
+6) convierte torque a PWM;
+7) satura la señal PWM;
+8) envía dirección y PWM a los drivers.
+El índice de trayectoria se incrementa una vez por ciclo:
+k←k+ 1.(102)
+Por esta razón, el archivotrayectoria_trebol.hdebe generarse a la misma frecuencia del
+control:
+ftrayectoria = 100Hz.(103)
+
+--- PAGE 28 ---
+28
+Núcleo 0
+Lectura de encoders, conversión angular, filtro de velocidad
+Variables compartidas protegidas por mutex
+q1, q2,˙q1,˙q2
+Núcleo 1
+PID, feedforward, torque–PWM, saturación y drivers
+publica estado
+lee estado
+∆t≈1 ms
+sensado rápido
+Ts = 10 ms
+control a 100 Hz
+Figura 12: Arquitectura de doble núcleo implementada en la ESP32. El núcleo 0 se encarga del sensado
+y el núcleo 1 del control en tiempo real.
+14.3. Conversión de torque a PWM en firmware
+El controlador calcula torque en unidades físicas de N m. Para aplicar este resultado sobre los drivers
+se usan las constantes experimentales:
+KN m→P W M,1= 3300.66 P W M
+N m ,(104)
+KN m→P W M,2= 2392.46 P W M
+N m .(105)
+14.4. Implementación de las constantes torque–PWM en firmware
+Las constantes de conversiónK N m→P W M,1yK N m→P W M,2no provienen de la hoja técnica de los
+motores ni de la sintonización del controlador PID. Estas constituyen el puente experimental entre el
+modelo dinámico y la etapa de potencia, y fueron deducidas previamente mediante la prueba de equilibrio
+gravitacional (ver Ecuaciones??y??).
+Retomando los valores ya calculados:
+KN m→P W M,1= 3300.66 P W M
+N m , K N m→P W M,2= 2392.46 P W M
+N m .(106)
+Dado que el controlador determina la acción de control en unidades físicas de torque (τ cmd,i en N m)
+y los drivers requieren una señal eléctrica, la señal ideal a enviar se obtiene directamente aplicando estas
+constantes:
+P W Mideal,i =K N m→P W M,iτcmd,i.(107)
+Finalmente, por motivos de seguridad en el firmware, esta señal ideal se satura antes de ser enviada a
+los motores:
+P W Maplicado,i = sat(P W Mideal,i,−920,920).(108)
+El signo de la variableP W Maplicado,i define el sentido de giro, mientras que su magnitud define el
+ciclo útil. La saturación a ±920 se seleccionó intencionalmente por debajo del rango máximo de 10 bits
+(±1023), con el fin de evitar operación continua en el límite térmico de la etapa de potencia.
+
+--- PAGE 29 ---
+29
+14.5. Recalibración manual
+Debido a que los encoders son incrementales, el robot no conoce su posición absoluta al encenderse.
+Por ello se definió una referencia mecánica inicial. Antes de ejecutar la trayectoria, el operador ubica el
+robot en la posición de calibración y reinicia los contadores.
+Esta recalibración evita que la trayectoria inicie con un desplazamiento angular desconocido. En el
+firmware, los comandos manuales permiten:
+mover cada motor en modo jogging;
+ubicar visualmente la posición de referencia;
+reiniciar contadores de encoder;
+iniciar la trayectoria;
+abortar el movimiento y aplicar freno dinámico.
+14.6. Integración con drivers
+El sistema utiliza dos etapas de potencia diferentes:
+Tabla V: Etapa de potencia usada en el prototipo
+Motor Alimentación Driver Señal de control
+Motor 1 12 V L298N PWM + IN1/IN2
+Motor 2 24 V IBT-2/BTS7960 RPWM/LPWM
+La frecuencia de PWM se configuró en:
+fP W M= 20kHz.(109)
+Esta frecuencia se seleccionó para reducir ruido audible y mantener una conmutación suave. La reso-
+lución usada fue de 10 bits:
+P W Mm´ ax= 1023.(110)
+14.7. Resumen funcional de la implementación
+La implementación final puede resumirse como:
+MATLAB→(q d,˙qd, τf f)→ESP32→P ID→P W M→Motor→Encoder.(111)
+La ESP32 no recalcula toda la dinámica en tiempo real. MATLAB entrega los perfiles de posición,
+velocidad y feedforward ya precalculados. La ESP32 ejecuta el control correctivo, la lectura de sensores
+y la actuación con restricciones reales de hardware.
+15. RESULTADOSEXPERIMENTALES YVALIDACIÓN
+Esta sección integra los resultados finales de validación del robot planar 2R. A diferencia de las secciones
+de caracterización, donde se identificaron parámetros individuales de motores, fricción, transmisión y
+planta ampliada, aquí se evalúa el desempeño del sistema completo durante la ejecución de la trayectoria
+tipo trébol. La validación considera tres evidencias principales: reconstrucción cartesiana del efector final,
+error de seguimiento y respuesta del controlador PID con feedforward.
+Para la ejecución de estas pruebas y la gestión integral del sistema, se desarrolló una interfaz gráfica
+de usuario (GUI) en Python, la cual actúa como estación de control central.
+
+--- PAGE 30 ---
+30
+Figura 13: Interfaz gráfica en Python desarrollada para la parametrización de trayectorias, cálculo de
+perfiles cinemáticos/dinámicos y comunicación con el hardware ESP32.
+Como se detalla en la Figura 13, este software permite parametrizar la geometría de la tarea (número
+de pétalos, escala, rotación, velocidad y offsets) y se encarga del cómputo intensivo fuera de línea. La
+interfaz calcula la cinemática inversa, genera los perfiles de velocidad y aceleración, y evalúa el modelo
+dinámico para obtener los torques defeedforwardteóricos.
+Una vez generada la trayectoria, el software gestiona la comunicación serial con el microcontrolador
+ESP32, enviando loswaypointsempaquetados en bloques de memoria (chunks) para evitar el desborda-
+miento del búfer. Además, los paneles de visualización integrados permiten analizar los perfiles articulares
+y el esfuerzo de control antes de iniciar el movimiento, garantizando que la maniobra exigida no supere
+los límites físicos y eléctricos de los actuadores.
+15.1. Criterios de evaluación
+El desempeño se evaluó comparando la referencia generada en MATLAB con la trayectoria reconstruida
+a partir de las mediciones de encoders. Para cada instante de muestreo se calcularon el error angular por
+articulación y el error cartesiano del efector final:
+eqi(t) =q d,i(t)−q i(t), i= 1,2,(112)
+ep(t) =
+q
+(xd(t)−x(t)) 2 + (yd(t)−y(t)) 2.(113)
+Como indicador global se usó el valor RMS:
+eRM S=
+vuut 1
+N
+NX
+k=1
+e2(k).(114)
+Los resultados obtenidos muestran que el sistema reproduce la trayectoria con error angular RMS
+menor a1 ◦ y error cartesiano RMS menor a 6 mm. Estos valores son consistentes con la resolución
+de los encoders, la holgura mecánica de la transmisión y la acción correctiva del PID sobre el modelo
+feedforward exportado desde MATLAB.
+
+--- PAGE 31 ---
+31
+Tabla VI: Resumen de desempeño experimental durante el seguimiento del trébol.
+Métrica Resultado Criterio de validación
+Error angular RMS<1.11 ◦ Seguimiento articular estable
+Error cartesiano RMS<6 mmTrayectoria cerrada reproducible
+Frecuencia de control 100 Hz Ejecución en tiempo real
+Saturación PWM No dominante Actuación dentro del margen operativo
+15.2. Trayectoria real del efector final
+La Fig. 14 compara la trayectoria de referencia con la trayectoria reconstruida experimentalmente. Esta
+gráfica constituye la evidencia principal de que el robot ejecutó el trébol completo y permite verificar
+simultáneamente la coherencia entre cinemática inversa, lectura de encoders, transmisión mecánica y
+control embebido.
+Figura 14: Comparación entre la trayectoria tipo trébol simulada y la trayectoria reconstruida a partir del
+prototipo físico.
+La similitud entre ambas curvas indica que la compensación feedforward calculada en MATLAB reduce
+la carga del controlador correctivo, mientras que el PID embebido compensa errores persistentes producidos
+por fricción, zona muerta, holgura y pequeñas diferencias entre el modelo y el prototipo físico.
+15.3. Repetibilidad de trayectorias tipo trébol
+Además de la comparación principal, se realizaron pruebas con diferentes configuraciones de trayectoria
+tipo trébol. La Fig. 15 resume ejecuciones reales para distintas cantidades de pétalos, lo cual evidencia que
+la arquitectura MATLAB–ESP32 no depende de una única curva, sino que puede reproducir referencias
+cerradas con cambios de geometría y curvatura.
+(a) 3 pétalos
+ (b) 4 pétalos
+ (c) 5 pétalos
+ (d) 6 pétalos
+ (e) 7 pétalos
+Figura 15: Resultados reales del sistema 2R para trayectorias tipo trébol con diferente número de pétalos.
+
+--- PAGE 32 ---
+32
+16. DISCUSIÓN TÉCNICA
+La validación del sistema debe interpretarse a partir de la cadena completa de energía y señal. La
+trayectoria genera posiciones cartesianas; la cinemática inversa las convierte en ángulos; la dinámica
+calcula torques; el feedforward anticipa los torques nominales; el PID corrige errores reales; la conversión
+torque-PWM adapta la señal a los drivers; los encoders cierran el lazo.
+Es fundamental no confundir variables. En este documentotrepresenta tiempo. La letraτrepresenta
+torque. PWM representa señal de control eléctrica, no torque. El torque articular no es necesariamente
+igual al torque del motor, porque la transmisión y la eficiencia modifican la relación. Estas diferencias
+deben mantenerse en todas las gráficas y tablas.
+El hecho de que MATLAB use PD y la ESP32 use PID no es una contradicción. MATLAB se usa
+como herramienta de simulación y generación de feedforward. La ESP32 controla el prototipo físico y
+requiere término integral para compensar errores persistentes no capturados por el modelo.
+La ubicación inferior de ambos motores es una mejora mecánica importante porque reduce la masa
+móvil. Por ello se descarta la hipótesis de modelar un motor pesado montado sobre el eslabón 1, usada en
+versiones preliminares. En el modelo final se consideran las masas reales de los eslabones y la transmisión.
+17. CONCLUSIONES
+Se desarrolló la documentación técnica de un robot 2R para seguimiento de trayectoria tipo trébol
+en plano vertical, integrando geometría, dinámica, caracterización experimental, control y arquitectura
+embebida. El modelo cinemático permite transformar la trayectoria cartesiana en referencias articulares
+continuas. El modelo dinámico Euler-Lagrange permite calcular los torques requeridos, incluyendo grave-
+dad, inercia y fricción. La caracterización experimental proporciona los parámetros necesarios para mapear
+PWM a torque y construir una planta ampliada por eje.
+La solución embebida utiliza una ESP32 con dos tareas: una para lectura de encoders y filtrado, y otra
+para control PID a 100 Hz. El controlador final combina PID con torque feedforward generado desde
+MATLAB, lo cual permite separar la compensación predictiva del modelo y la corrección real del error.
+La validación experimental integrada confirma que el prototipo ejecuta la trayectoria tipo trébol con
+error angular RMS menor a1 ◦ y error cartesiano RMS menor a 6 mm, manteniendo operación estable del
+PID y coherencia entre simulación y respuesta física.
+
+--- PAGE 33 ---
+33
+18. PROCESO
+Esta sección se organiza de acuerdo con la rúbrica solicitada: gestión de proyecto, trabajo colaborativo,
+proceso de aprendizaje y recomendaciones. La estructura separa la organización del equipo, la dinámica
+de integración, los aportes técnicos individuales y las acciones de mejora para futuros proyectos.
+18.1. Gestión de Proyecto
+La gestión del proyecto se organizó por módulos técnicos: diseño mecánico y CAD, modelado cinemático-
+dinámico en MATLAB, caracterización experimental de actuadores, implementación electrónica y control
+embebido en ESP32. Esta división permitió avanzar en paralelo, pero manteniendo puntos de integración
+obligatorios para asegurar coherencia entre modelo, prototipo y validación experimental.
+Los hitos principales fueron la definición de parámetros físicos del robot, la generación de trayectoria
+tipo trébol, el análisis de caso crítico, la selección de motores, la caracterización de fricción, la iden-
+tificación de planta ampliada, la implementación PID con feedforward y la validación experimental del
+seguimiento. Cada hito produjo información que alimentó el siguiente: por ejemplo, los parámetros CAD
+alimentaron el modelo dinámico, la dinámica alimentó el feedforward, y la caracterización experimental
+ajustó la conversión entre torque y PWM.
+La gestión también exigió control de riesgos técnicos. Los principales riesgos identificados fueron
+saturación de motores, errores de encoder, holgura mecánica, zona muerta de PWM y discrepancias entre
+simulación y prototipo. Para mitigarlos se aplicaron pruebas por etapas, recalibración de sensores, límites
+de PWM, freno dinámico y validaciones parciales antes de ejecutar la trayectoria completa.
+18.2. Trabajo Colaborativo
+El trabajo colaborativo se basó en la integración permanente entre subgrupos (modelado, CAD/fabricación,
+electrónica y control). Durante la puesta en marcha, la interacción conjunta para la lectura de encoders,
+ajuste PID y corrección de desviaciones permitió cerrar la brecha entre el modelo ideal de MATLAB
+y el robot real. El proyecto no fue una suma de tareas aisladas, sino una cadena integrada donde la
+comunicación oportuna de restricciones y parámetros garantizó el éxito del sistema.
+18.3. Proceso de Aprendizaje
+18.3.1. Santiago Ospina Contreras:Coherencia con los módulos del curso.
+Módulos 1 y 2: Mecánica y actuadores.Fortalecí mi análisis de transferencia de energía e inercias,
+dimensionando el sistema motriz según los requerimientos dinámicos y las cargas reflejadas de la tarea
+cíclica.
+Módulo 3: Control.Profundicé en sistemas de lazo cerrado, diseñando estrategias que anticipan pertur-
+baciones físicas (gravedad y fricción) para lograr un movimiento más fluido.
+Módulo 4: Electrónica de potencia.Interioricé la conversión de energía y la gestión de señales de
+conmutación (PWM) para el accionamiento eficiente de motores.
+Aportes técnicos individuales y aprendizaje autónomo.
+Aprendizaje autónomo.Investigué de forma independiente el modelado matemático complejo, mejorando
+mi resolución lógica, síntesis de información y redacción técnica profesional.
+Integración técnica con el equipo.Apliqué la metodología PBL para mejorar mi gestión de proyectos,
+resolviendo retos técnicos mediante el diálogo constructivo con el equipo multidisciplinar.
+18.3.2. Jesús Alberto Rivera Molina:Coherencia con los módulos del curso.
+Módulos 1 y 2: Mecánica y actuadores.Lideré el modelado CAD para extraer parámetros inerciales y
+centros de masa, gestionando además la impresión 3D y el ensamble físico del manipulador.
+Módulo 3: Control.Programé rutinas en la ESP32 para identificar empíricamente la fricción y mapear
+torques a PWM. Implementé el lazo PID + Feedforward a 100 Hz con estrategias de suavizado.
+
+--- PAGE 34 ---
+34
+Módulo 4: Electrónica de potencia.Diseñé la etapa de potencia, migrando a módulos IBT-2 para
+optimizar el accionamiento, y configuré señales PWM a 20 kHz con 10 bits de resolución.
+Aportes técnicos individuales y aprendizaje autónomo.
+Aprendizaje autónomo.Realicé ingeniería inversa al hardware (corrigiendo la resolución del encoder a
+11 PPR), implementé filtros numéricos y programé la máquina de estados en C++.
+Integración técnica con el equipo.Actué como enlace técnico, unificando la planta física con la
+simulación en MATLAB y exportando trayectorias y constantes directamente al microcontrolador.
+18.3.3. Juan Felipe Calixto Londoño:Coherencia con los módulos del curso.
+Módulos 1 y 2: Mecánica y actuadores.Apoyé la selección de motores mediante el análisis en MATLAB
+de cinemática/dinámica inversa, trayectorias y maniobrabilidad en condiciones ideales.
+Módulo 3: Control.Integré los métodos del grupo para el control desde computador, comprendiendo
+la diferencia entre el modelo ideal y el ajuste experimental de ganancias en un sistema físico.
+Módulo 4: Electrónica de potencia.Seleccioné los componentes de hardware clave, incluyendo los
+puentes H, convertidores buck y la fuente de alimentación.
+Aportes técnicos individuales y aprendizaje autónomo.
+Aprendizaje autónomo.Lideré el cálculo inicial de trayectorias e iteré sobre los parámetros dinámicos
+para asistir de forma proactiva en el diseño mecánico.
+Integración técnica con el equipo.Combiné mis fortalezas en programación y circuitos con los cono-
+cimientos en control y mecánica del resto del equipo, logrando un sistema funcional integrado.
+18.3.4. Arnaldo Duwan Conde Roa:Coherencia con los módulos del curso.
+Módulos 1 y 2: Mecánica y actuadores.Diseñé parte del modelo CAD para asegurar la viabilidad
+geométrica y lideré el ensamble y caracterización real de los motores y sus transmisiones.
+Módulo 3: Control.Me enfoqué en la calibración y el ajuste fino experimental de los encoders,
+corrigiendo errores acumulativos para asegurar que la lectura física fuera fiel al movimiento deseado.
+Módulo 4: Electrónica de potencia.Colaboré en la implementación y cableado del sistema eléctrico,
+conectando la ESP32, los drivers y las fuentes de alimentación.
+Aportes técnicos individuales y aprendizaje autónomo.
+Aprendizaje autónomo.Analicé de forma independiente las hojas técnicas de los motores para resolver
+discrepancias de hardware y diseñé pruebas rigurosas para verificar la exactitud de los sensores.
+Integración técnica con el equipo.Fui el puente entre el entorno físico y el digital, apoyando en los
+montajes mecánicos y proveyendo las constantes reales calibradas para el código del microcontrolador.
+18.4. Recomendaciones
+Tras completar el proyecto, se proponen las siguientes recomendaciones para optimizar futuros trabajos
+con servomecanismos:
+Sincronización temprana:Integrar rápidamente a los equipos de modelado y montaje para validar
+físicamente los actuadores antes de programar el control.
+Validación colectiva:Revisar en grupo los hitos críticos (selección de motores, fricción, calibración
+de sensores) para unificar criterios frente a las limitaciones dinámicas.
+Modularidad y pruebas unitarias:Validar por separado la etapa de potencia, sensores y controla-
+dores antes de integrarlos, facilitando la detección temprana de errores.
+Seguridad compartida:Definir límites operativos (corriente, saturación PWM, límites articulares)
+en conjunto, basándose en el hardware real y no solo en el código.
+Documentación centralizada:Mantener un repositorio actualizado donde cada cambio mecánico o
+físico se comunique de inmediato, manteniendo la coherencia entre la simulación y el prototipo.
+
+--- PAGE 35 ---
+35
+APÉNDICEA
+PARÁMETROS Y CONSTANTES DEL SISTEMA
+Este apéndice reúne los parámetros que deben conservarse junto con el informe para permitir la
+reproducción del modelo cinemático, dinámico y de control del robot planar 2R. Los valores finales
+deben corresponder a las mediciones del prototipo físico y a los resultados exportados desde MATLAB.
+Tabla VII: Parámetros principales del robot 2R documentados para reproducción del modelo.
+Parámetro Símbolo Descripción
+Longitud del eslabón 1l 1 Distancia entre la base y la articulación 2
+Longitud del eslabón 2l 2 Distancia entre la articulación 2 y el efector final
+Masa del eslabón 1m 1 Masa total del primer cuerpo móvil
+Masa del eslabón 2m 2 Masa total del segundo cuerpo móvil
+Centro de masa 1l c1 Distancia desde la articulación 1 al centro de masa 1
+Centro de masa 2l c2 Distancia desde la articulación 2 al centro de masa 2
+Inercia del eslabón 1I 1 Momento de inercia respecto al centro de masa 1
+Inercia del eslabón 2I 2 Momento de inercia respecto al centro de masa 2
+Relación de reducción 1N 1 Reducción efectiva del motor de la articulación 1
+Relación de reducción 2N 2 Reducción efectiva del motor de la articulación 2
+Resolución de encoder CPR Conteos por revolución usados en decodificación 4X
+APÉNDICEB
+FRAGMENTOS DE CÓDIGO DEL PROYECTO
+En los anexos se recomienda incluir únicamente fragmentos relevantes, no todo el código. El código
+completo debe entregarse como archivo complementario o repositorio. Los fragmentos seleccionados deben
+evidenciar la trazabilidad entre simulación, exportación de referencias e implementación embebida.
+B.1. MATLAB
+A continuación se trasladan los listados MATLAB citados durante la selección y validación de motores.
+Esta ubicación permite consultar la implementación sin interrumpir la argumentación técnica del cuerpo
+del documento.
+1%% 12. BARRIDO DE PARAMETROS: BUSQUEDA DEL CASO CRITICO
+2disp(’Iniciando analisis del Caso Critico...’);
+3
+4vec_S =linspace(0.75, 1.25, 5);% 5 escalas
+5vec_n = 4:7;% 4 tipos de trebol
+6vec_v =linspace(0.01, 0.1, 10);% 10 velocidades
+7vec_beta = deg2rad(linspace(-45, 45, 45));% 45 rotaciones
+8
+9max_global_tau1 = 0; max_global_tau2 = 0;
+10max_global_vel1 = 0; max_global_vel2 = 0;
+11params_criticos = struct(’S’, 0, ’n’, 0, ’v’, 0, ’beta’, 0);
+12
+13forS_i = vec_S
+14forn_i = vec_n
+15forv_i = vec_v
+16forbeta_i = vec_beta
+17% --- Generacion de trayectoria ---
+18% ... (codigo omitido por brevedad)
+19
+20% --- Cinematica inversa ---
+21% ... (codigo omitido por brevedad)
+22
+23% --- Dinamica inversa ---
+24M11 = m1_t *lc1_t^2 + m2_t *(l1^2 + lc2_t^2 + 2 *l1*lc2_t*cos(th2_filt)) +
+I1_t + I2_t;
+25M12 = m2_t *(lc2_t^2 + l1 *lc2_t*cos(th2_filt)) + I2_t;
+
+--- PAGE 36 ---
+36
+26M22 = m2_t *lc2_t^2 + I2_t;
+27
+28h_cor = -m2_t *l1*lc2_t*sin(th2_filt);
+29C1 = h_cor. *(2.*d1_iter.*d2_iter + d2_iter.^2);
+30C2 = -h_cor. *d1_iter.^2;
+31
+32G1_dyn = (m1_t *lc1_t + m2_t *l1)*g*cos(th1_filt) + m2_t *lc2_t*g*cos(
+th1_filt + th2_filt);
+33G2_dyn = m2_t *lc2_t*g*cos(th1_filt + th2_filt);
+34
+35tau1_iter = M11. *dd1_iter + M12. *dd2_iter + C1 + G1_dyn;
+36tau2_iter = M12. *dd1_iter + M22. *dd2_iter + C2 + G2_dyn;
+37
+38% --- Evaluar y actualizar maximos ---
+39max_t1_actual =max(abs(tau1_iter * (100 / 9.81)));% Conversion a kgf.cm
+40max_t2_actual =max(abs(tau2_iter * (100 / 9.81)));
+41max_v1_actual =max(abs(d1_iter));
+42max_v2_actual =max(abs(d2_iter));
+43
+44ifmax_t1_actual > max_global_tau1 || max_t2_actual > max_global_tau2
+45max_global_tau1 =max(max_global_tau1, max_t1_actual);
+46max_global_tau2 =max(max_global_tau2, max_t2_actual);
+47max_global_vel1 =max(max_global_vel1, max_v1_actual);
+48max_global_vel2 =max(max_global_vel2, max_v2_actual);
+49params_criticos.S = S_i;
+50params_criticos.n = n_i;
+51params_criticos.v = v_i;
+52params_criticos.beta= rad2deg(beta_i);
+53end
+54end
+55end
+56end
+57end
+Listing 1: Estructura del barrido parametrico para el caso critico (extraido decaso_critico.m).
+1%% 9. Dinamica Inversa y Calculo de Torques
+2fori = 1:num_puntos
+3th1 = theta1(i); th2 = theta2(i);
+4d1 = dtheta1(i); d2 = dtheta2(i);
+5dd1 = ddtheta1(i); dd2 = ddtheta2(i);
+6
+7% Matriz de inercia
+8M11 = m1_t *lc1_t^2 + m2_t *(l1^2 + lc2_t^2 + 2 *l1*lc2_t*cos(th2)) + I1_t + I2_t;
+9M12 = m2_t *(lc2_t^2 + l1 *lc2_t*cos(th2)) + I2_t;
+10M22 = m2_t *lc2_t^2 + I2_t;
+11
+12% Terminos de Coriolis y centrifugos
+13h_coriolis = -m2_t *l1*lc2_t*sin(th2);
+14C1 = h_coriolis *(2*d1*d2 + d2^2);
+15C2 = -h_coriolis *d1^2;
+16
+17% Gravedad
+18G1_dyn = (m1_t *lc1_t + m2_t *l1)*g*cos(th1) + m2_t *lc2_t*g*cos(th1 + th2);
+19G2_dyn = m2_t *lc2_t*g*cos(th1 + th2);
+20
+21% Torques totales
+22tau1(i) = M11 *dd1 + M12 *dd2 + C1 + G1_dyn;
+23tau2(i) = M12 *dd1 + M22 *dd2 + C2 + G2_dyn;
+24end
+25
+26% Conversion a kgf.cm y aplicacion de transmision
+27tau1_kgfcm = tau1 * Nm_to_kgfcm;
+28tau2_kgfcm = tau2 * Nm_to_kgfcm;
+29
+30tau_m_base_req = tau1 ./ (trans_base.ratio * trans_base.eff);
+
+--- PAGE 37 ---
+37
+31tau_m_codo_req = tau2 ./ (trans_codo.ratio * trans_codo.eff);
+32
+33% Calculo de porcentajes de carga
+34pct_torque_nom_base = 100 * abs(tau_m_base_req) / motor_base.torque_nominal_Nm;
+35pct_torque_nom_codo = 100 * abs(tau_m_codo_req) / motor_codo.torque_nominal_Nm;
+36pct_torque_stall_base = 100 * abs(tau_m_base_req) / motor_base.torque_stall_Nm;
+37pct_torque_stall_codo = 100 * abs(tau_m_codo_req) / motor_codo.torque_stall_Nm;
+38
+39% Curva velocidad-par
+40tau_disp_base =max(0, motor_base.torque_stall_Nm * (1 -abs(omega_m_base)/motor_base.
+omega_no_load));
+41tau_disp_codo =max(0, motor_codo.torque_stall_Nm * (1 -abs(omega_m_codo)/motor_codo.
+omega_no_load));
+42pct_carga_oper_base = 100 * abs(tau_m_base_req) ./max(tau_disp_base, 1e-9);
+43pct_carga_oper_codo = 100 * abs(tau_m_codo_req) ./max(tau_disp_codo, 1e-9);
+44margen_tau_base = tau_disp_base -abs(tau_m_base_req);
+45margen_tau_codo = tau_disp_codo -abs(tau_m_codo_req);
+46
+47fprintf(’\n==== CARGA DE MOTORES Y MANIOBRABILIDAD ====\n’);
+48fprintf(’Base: pico torque req = %.2f kgf.cm ( %.1f%% nominal, %.1f%% stall)\n’, ...
+49max(abs(tau_m_base_req)) *Nm_to_kgfcm,max(pct_torque_nom_base),max(
+pct_torque_stall_base));
+50fprintf(’Codo: pico torque req = %.2f kgf.cm ( %.1f%% nominal, %.1f%% stall)\n’, ...
+51max(abs(tau_m_codo_req)) *Nm_to_kgfcm,max(pct_torque_nom_codo),max(
+pct_torque_stall_codo));
+52fprintf(’Base: carga operativa maxima velocidad-torque = %.1f % % , margen minimo = %.2f kgf.
+cm\n’, ...
+53max(pct_carga_oper_base),min(margen_tau_base) *Nm_to_kgfcm);
+54fprintf(’Codo: carga operativa maxima velocidad-torque = %.1f % % , margen minimo = %.2f kgf.
+cm\n’, ...
+55max(pct_carga_oper_codo),min(margen_tau_codo) *Nm_to_kgfcm);
+Listing 2: Verificacion de la carga de los motores (extraido de
+caracterizacion_trayectoria_trebol.m).
+Los fragmentos mínimos recomendados para MATLAB son:
+generación de la trayectoria tipo trébol y exportación detrayectoria_trebol.h;
+cálculo de cinemática inversa, velocidades y aceleraciones articulares;
+evaluación de dinámica inversa para obtener torque feedforward;
+identificación de fricción viscosa y fricción de Coulomb;
+simulación dinámica del robot 2R con controlador PD o PID;
+barrido paramétrico usado para determinar el caso crítico.
+B.2. ESP32
+Los fragmentos mínimos recomendados para el firmware de la ESP32 son:
+lectura de encoders por interrupciones y conversión de conteos a ángulos;
+tarea de lectura y filtrado ejecutada en el núcleo 0;
+tarea de control PID ejecutada a 100 Hz en el núcleo 1;
+lectura de referencias desde arreglos exportados enPROGMEM;
+combinación de torque feedforward con corrección PID;
+conversión torque-PWM, saturación, anti-windup y freno dinámico;
+comandos de homing, recalibración y parada segura.
+APÉNDICEC
+EVIDENCIAS GRÁFICAS Y EXPERIMENTALES
+Las figuras principales de error, trayectoria del efector final, respuesta PID y comparación simulación–
+prototipo se presentan en la Sección 15. Esta lista conserva únicamente evidencias complementarias que
+pueden anexarse como respaldo experimental adicional.
+
+--- PAGE 38 ---
+38
+1. fotografía del prototipo mecánico final;
+2. dibujo CAD o esquema mecánico del robot 2R;
+3. diagrama eléctrico ESP32-drivers-motores-encoders;
+4. hojas técnicas de los motores con parámetros resaltados;
+5. curvas de fricción experimental;
+6. identificación de planta ampliada por eje;
+7. trayectoria cartesiana del trébol;
+8. perfiles articularesq 1(t), q2(t);
+9. perfiles de velocidad y aceleración articular;
+10. torques requeridos por caso crítico;
+11. carga operativa sobre la curva velocidad-torque;
+12. arquitectura de control MATLAB-ESP32;
+13. arquitectura FreeRTOS núcleo 0/núcleo 1;
+APÉNDICED
+DEDUCCIÓN DEL PERFIL POLINOMIAL QUÍNTICO
+El perfil quíntico empleado en las fases de transición no se escoge de manera arbitraria. Se obtiene
+imponiendo seis condiciones de frontera sobre un polinomio general de quinto grado, de modo que la
+transición inicie y termine con posición definida, velocidad nula y aceleración nula.
+s(σ) =a 0 +a 1σ+a 2σ2 +a 3σ3 +a 4σ4 +a 5σ5.(115)
+Las condiciones requeridas son:
+s(0) = 0, s(1) = 1,(116)
+s′(0) = 0, s ′(1) = 0,(117)
+s′′(0) = 0, s ′′(1) = 0.(118)
+Las dos primeras condiciones garantizan que la transición inicie exactamente en la posición articular
+inicial y termine exactamente en la posición articular final. Las condiciones sobre la primera derivada
+hacen que la velocidad inicial y final sean nulas. Las condiciones sobre la segunda derivada hacen que la
+aceleración inicial y final también sean nulas.
+Derivando (115) se obtiene:
+s′(σ) =a 1 + 2a2σ+ 3a 3σ2 + 4a4σ3 + 5a5σ4,(119)
+s′′(σ) = 2a2 + 6a3σ+ 12a 4σ2 + 20a5σ3.(120)
+Al aplicar las condiciones enσ= 0se obtiene:
+a0 = 0, a 1 = 0, a 2 = 0.(121)
+Por lo tanto, el polinomio se reduce a:
+s(σ) =a 3σ3 +a 4σ4 +a 5σ5.(122)
+Aplicando las condiciones finales enσ= 1:
+
+--- PAGE 39 ---
+39
+a3 +a 4 +a 5 = 1,(123)
+3a3 + 4a4 + 5a5 = 0,(124)
+6a3 + 12a4 + 20a5 = 0.(125)
+La solución de este sistema lineal es:
+a3 = 10, a 4 =−15, a 5 = 6.(126)
+Sustituyendo estos valores en (122), se obtiene el perfil usado en el código:
+s(σ) = 10σ 3 −15σ 4 + 6σ5.(127)
+APÉNDICEE
+HOJAS TÉCNICAS DE LOS ACTUADORES
+A continuación, se presentan las especificaciones del fabricante correspondientes a los motores selec-
+cionados para las articulaciones del robot de dos grados de libertad.
+(a) Motor MY36GP-555 con reducción218 : 1.
+ (b) Motor JGB37-3530-270K con reducción270 : 1.
+Figura 16: Comparación documental de los actuadores seleccionados. A la izquierda se presenta la hoja
+técnica y la evidencia física del motor MY36GP-555, resaltando la versión con reducción218 : 1. A la
+derecha se muestran las especificaciones nominales, dimensiones mecánicas y características físicas del
+motor JGB37-3530-270K utilizado con alimentación de 24 V.
+APÉNDICEF
+DEDUCCIÓN POR MÍNIMOS CUADRADOS DEL MODELO DE FRICCIÓN
+Para estimar los parámetros del modelo de fricción en unidades PWM, los pares experimentales
+(¯ωi, P W Mi)se organizan como un problema de regresión lineal múltiple. ParaNmediciones, el sistema
+se escribe como:
+y=Xθ,(128)
+donde:
+
+--- PAGE 40 ---
+40
+y=
+
+
+P W M1
+P W M2
+...
+P W MN
+
+ ,(129)
+X=
+
+
+ω1 sgn(ω1)
+ω2 sgn(ω2)
+... ...
+ωN sgn(ωN )
+
+ ,(130)
+θ=
+
+BP W M
+CP W M
+
+.(131)
+La solución de mínimos cuadrados ordinarios se obtiene minimizando la función de costo:
+J(θ) =∥y−Xθ∥ 2.(132)
+Al imponer la condición de estacionariedad:
+∂J
+∂θ = 0,(133)
+se obtiene la ecuación normal:
+X T Xθ=X T y.(134)
+Por tanto, siX T Xes invertible, la estimación de parámetros queda dada por:
+θ= (X T X) −1X T y.(135)
+APÉNDICEG
+PROCEDIMIENTO DE VALIDACIÓN FINAL
+Para cerrar el proyecto, la validación experimental debe ejecutarse con una secuencia reproducible.
+Primero se verifica el sentido de giro de cada motor y la coherencia de lectura de los encoders. Luego
+se ejecuta una rutina de homing o calibración angular inicial. Posteriormente se activa el seguimiento de
+referencias articulares a baja velocidad para comprobar límites mecánicos, saturación PWM y estabilidad
+del controlador. Finalmente se ejecuta la trayectoria tipo trébol completa y se registran ángulos, errores,
+PWM, torques estimados y posición cartesiana reconstruida.
+El criterio de aceptación debe comparar el error angular máximo, el error cartesiano promedio, la
+presencia de saturación y la repetibilidad de la trayectoria. Si el sistema presenta oscilaciones, pérdida
+de conteos, sobrecorriente o impactos mecánicos, la prueba debe detenerse y repetirse después de ajustar
+ganancias, límites de PWM o parámetros de feedforward.
+REFERENCIAS
+[1] Scripts MATLAB del proyecto:setup_proyecto_2R_v3.m,simulacion_dinamica_2R_v5.m,
+caracterizacion_friccion.m,caso_critico.m, equipo de trabajo, 2026.
+[2] Firmware ESP32 del proyecto: arquitectura FreeRTOS con lectura de encoders, control PID, feedforward y actuación PWM, equipo de
+trabajo, 2026.
+[3] Hoja técnica provista del motor MY36GP-555 DC planetary gear motor, parámetros de reducción, velocidad, torque y corriente.
+[4] Hoja técnica provista del motor JGB37-3530, parámetros de reducción, velocidad, torque, corriente y dimensiones.
+[5] M. W. Spong, S. Hutchinson, and M. Vidyasagar,Robot Modeling and Control. Wiley, 2006.
+[6] K. Ogata,Modern Control Engineering. Prentice Hall, 2010.
+

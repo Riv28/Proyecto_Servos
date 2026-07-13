@@ -75,26 +75,14 @@ end
 disp(['Trayectoria cargada correctamente: ', num2str(num_waypoints), ' waypoints.']);
 
 %% 3. CALCULAR PWM TEÓRICO COMPLETO (FF + G + FRICCIÓN)
-% Gravedad teórica sobre la trayectoria
-G1_ref = (m1*lc1 + m2*l1)*g * cos(qd1) + m2*lc2*g * cos(qd1 + qd2);
-G2_ref = m2*lc2*g * cos(qd1 + qd2);
+% Puesto que tau_ff1 y tau_ff2 ya contienen el modelo completo de gravedad
+% y fricción nominal en trayectoria_trebol.h, el torque total de referencia es simplemente el feedforward.
+tau1_ref = tau_ff1;
+tau2_ref = tau_ff2;
 
-% Torque de referencia (feedforward + gravedad)
-tau1_ref = tau_ff1 + G1_ref;
-tau2_ref = tau_ff2 + G2_ref;
-
-% Convertir torque ideal a PWM ideal
-pwm1_ideal_ref = tau1_ref * K_NM_TO_PWM_1;
-pwm2_ideal_ref = tau2_ref * K_NM_TO_PWM_2;
-
-% Inyectar compensación de fricción de referencia (soft-sign como en ESP32, umbral 0.05 rad/s)
-signo_suave = @(val, umbral) (abs(val) > umbral) .* sign(val) + (abs(val) <= umbral) .* (val / umbral);
-fric1_ref = B_pwm1 * qd_dot1 + signo_suave(qd_dot1, 0.05) * C_pwm1;
-fric2_ref = B_pwm2 * qd_dot2 + signo_suave(qd_dot2, 0.05) * C_pwm2;
-
-% PWM comadado de referencia (Calculado)
-pwm1_ref = max(-1023, min(1023, pwm1_ideal_ref + fric1_ref));
-pwm2_ref = max(-1023, min(1023, pwm2_ideal_ref + fric2_ref));
+% Convertir torque ideal de referencia a PWM de referencia
+pwm1_ref = max(-1023, min(1023, tau1_ref * K_NM_TO_PWM_1));
+pwm2_ref = max(-1023, min(1023, tau2_ref * K_NM_TO_PWM_2));
 
 % Vector de tiempo de simulación (muestreo a 50 Hz = 0.02 s)
 t_ref = (0:num_waypoints-1)' * 0.02;
@@ -356,7 +344,7 @@ end
 
 function arr = parse_cpp_array(content, name)
     % Expresión regular para capturar los datos entre llaves {} del arreglo especificado
-    pattern = [name '\s*\[\s*\]\s*=\s*\{([^}]+)\}'];
+    pattern = [name '\s*\[\s*\][^=]*=\s*\{([^}]+)\}'];
     tok = regexp(content, pattern, 'tokens');
     if isempty(tok)
         warning('No se pudo encontrar el arreglo %s en trayectoria_trebol.h', name);

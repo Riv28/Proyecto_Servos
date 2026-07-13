@@ -1,0 +1,122 @@
+=== PAGE 1 ===
+1 ---
+Informe Técnico de Ingeniería: Diseño, Modelado,
+Caracterización y Control de un Robot Planar 2R
+para Seguimiento de Trayectoria tipo Trébol en
+Plano Vertical
+Equipo Triade de Servomecanismos, Ingeniería Mecatrónica
+Universidad Nacional de Colombia, Facultad de Ingeniería
+Profesor: Víctor Hugo Grisales Palacio
+Periodo académico: 2026-1
+Resumen
+Este informe presenta el diseño, modelado, caracterización experimental, simulación e implementación de un
+manipulador robótico planar de dos grados de libertad, configuración 2R, destinado al seguimiento de una trayectoria
+cerrada tipo trébol en plano vertical. El desarrollo integra cinemática directa e inversa, modelado dinámico mediante
+Euler-Lagrange, estimación de caso crítico para dimensionamiento de actuadores, identificación experimental de
+fricción y planta ampliada, y control embebido sobre ESP32. La solución final utiliza generación de trayectorias
+desde MATLAB y ejecución en tiempo real mediante un controlador PID con torque feedforward precalculado. La
+arquitectura embebida se divide en dos tareas FreeRTOS: una tarea de lectura de encoders, desacoplo cinemático y
+filtrado de velocidad, y una tarea de control a 100 Hz encargada del cálculo de torque, conversión a PWM, saturación
+y actuación sobre los drivers. El documento delimita las suposiciones del modelo, justifica matemáticamente las
+gráficas requeridas y define los criterios de validación técnica del sistema.
+Index Terms
+Robot 2R, servomecanismo, Euler-Lagrange, control PID, feedforward, ESP32, trayectoria trébol, fricción
+viscosa, fricción de Coulomb, planta ampliada.
+Índice
+1 Introducción . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 4
+2 Planteamiento del problema . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 4
+3 Objetivos . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 4
+3.1 Objetivo general . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 4
+3.2 Objetivos específicos . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 5
+4 Alcance y limitaciones . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 5
+4.1 Alcance técnico del proyecto . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 5
+4.2 Limitaciones y exclusiones . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 5
+5 Parámetros físicos del robot . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 6
+6 Diseño mecánico y transmisión . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 7
+7 Modelado cinemático . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 7
+7.1 Cinemática directa . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 7
+7.2 Jacobiano y velocidades . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 7
+7.3 Cinemática inversa . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 8
+8 Generación de trayectoria tipo trébol . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 8
+8.1 Restricción de alcance . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 8
+8.2 Fases de movimiento . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 8
+Documento base generado para revisión técnica. Los valores numéricos marcados como pendientes deben reemplazarse con los resultados
+finales exportados por los scripts de MATLAB y las mediciones experimentales definitivas.
+1
+
+
+
+=== PAGE 2 ===
+2 ---
+2
+8.3 Escalamiento temporal por curvatura . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 9
+9 Modelado dinámico por Euler-Lagrange . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 9
+9.1 Matriz de inercia . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 9
+9.2 Coriolis y términos centrífugos . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 9
+9.3 Gravedad . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 9
+9.4 Fricción . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 9
+10 Selección y validación de motores . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 10
+10.1 Dimensionamiento a partir del caso crítico . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 10
+10.2 Selección de los motores . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 10
+10.3 Verificación teórica mediante el script de caracterización . . . . . . . . . . . . . . . . . . . . . . . . . . . 11
+10.4 Conclusión de la selección y validación . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 12
+10.5 Evaluación complementaria del conjunto motor–transmisión–trayectoria . . . . . . . . . . . . . . . . . . . 13
+10.6 Conclusión de la selección y validación . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 14
+10.7 Criterio de selección por margen de seguridad . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 14
+10.8 Modelado CAD e integración mecánica . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 14
+11 Caracterización experimental de actuadores . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 15
+11.1 Modelo físico del motor bajo PWM y Zona Muerta . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 16
+11.2 Extracción de la velocidad terminal y modelo de Coulomb . . . . . . . . . . . . . . . . . . . . . . . . . . 16
+11.3 Formulación por mínimos cuadrados . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 17
+11.4 Mapeo experimental torque-PWM y conversión de unidades . . . . . . . . . . . . . . . . . . . . . . . . . 18
+11.5 Corrección por transmisión y modelo final de simulación . . . . . . . . . . . . . . . . . . . . . . . . . . . 18
+12 Identificación de planta ampliada . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 19
+12.1 Obtención de la ganancia estáticaK ω . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 19
+12.2 Obtención de la constante de tiempoT i . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 20
+12.3 Identificación experimental de las plantas ampliadas . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 21
+12.4 Plantas ampliadas de posición . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 22
+13 Diseño de control . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 22
+13.1 Modelo de control usado en simulación . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 22
+13.2 Criterio matemático para obtenerK p yK d . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 23
+13.3 Control implementado en ESP32 . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 24
+13.4 Compensación de perturbaciones de montaje . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 24
+13.5 Torque feedforward . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 24
+13.6 Anti-windup y saturación . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 25
+14 Diseño de implementación en ESP32 . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 25
+14.1 Lectura de encoders y conversión de pulsos . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 25
+14.2 Distribución por núcleos . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 27
+14.3 Conversión de torque a PWM en firmware . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 28
+14.4 Implementación de las constantes torque–PWM en firmware . . . . . . . . . . . . . . . . . . . . . . . . . 28
+14.5 Recalibración manual . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 29
+14.6 Integración con drivers . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 29
+14.7 Resumen funcional de la implementación . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 29
+15 Resultados Experimentales y Validación . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 29
+15.1 Criterios de evaluación . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 30
+15.2 Trayectoria real del efector final . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 31
+15.3 Repetibilidad de trayectorias tipo trébol . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 31
+16 Discusión técnica . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 32
+17 Conclusiones . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 32
+18 Proceso . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 33
+18.1 Gestión de Proyecto . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 33
+18.2 Trabajo Colaborativo . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 33
+18.3 Proceso de Aprendizaje . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 33
+18.4 Recomendaciones . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 34
+Apéndice A: Parámetros y constantes del sistema . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 35
+Apéndice B: Fragmentos de código del proyecto . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 35
+B.1 MATLAB . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 35
+
+
+
+=== PAGE 3 ===
+3 ---
+3
+B.2 ESP32 . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 37
+Apéndice C: Evidencias gráficas y experimentales . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 37
+Apéndice D: Deducción del perfil polinomial quíntico . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 38
+Apéndice E: Hojas técnicas de los actuadores . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 39
+Apéndice F: Deducción por mínimos cuadrados del modelo de fricción . . . . . . . . . . . . . . . . . . . . . . . . . . 39
+Apéndice G: Procedimiento de validación final . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 40
+Referencias . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 40
+
+
+

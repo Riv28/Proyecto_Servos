@@ -1,0 +1,140 @@
+=== PAGE 22 ===
+22 ---
+22
+Eje 1: planta ampliada de velocidad
+Gω,1(s) = 0.00768
+0.0797s+ 1
+0 5·10 −2 0.1 0.15 0.2 0.25 0.3 0.35
+0
+0.5
+1
+T1 = 0.0797 s
+0.632ω ss,1
+t[s]
+ω1/ωss,1
+Modelo identificado
+Primer orden
+(a) Respuesta normalizada del eje 1.
+Eje 2: planta ampliada de velocidad
+Gω,2(s) = 0.00305
+0.0109s+ 1
+0 0.5 1 1.5 2 2.5 3 3.5 4 4.5 5
+·10−2
+0
+0.5
+1
+T2 = 0.0109 s
+0.632ω ss,2
+t[s]
+ω2/ωss,2
+Modelo identificado
+Primer orden
+(b) Respuesta normalizada del eje 2.
+Figura 10: Respuestas normalizadas de los modelos de primer orden identificados para las plantas
+ampliadas de velocidad. Las líneas horizontales representan el63.2 %de la velocidad estacionaria y las
+líneas verticales indican las constantes de tiempoT 1 = 0.0797 syT 2 = 0.0109 s. Las curvas corresponden
+a los modelos identificados; los datos experimentales pueden superponerse posteriormente como puntos
+de medición.
+12.4. Plantas ampliadas de posición
+Como la posición angular corresponde a la integral de la velocidad:
+Qi(s) = 1
+s Ωi(s),(69)
+las funciones de transferencia de posición quedan definidas como:
+Gq,1(s) = Q1(s)
+P W Mef f,1(s) = 0.00768
+s(0.0797s+ 1) .(70)
+Gq,2(s) = Q2(s)
+P W Mef f,2(s) = 0.00305
+s(0.0109s+ 1) .(71)
+Estas plantas representan la relación entre el PWM efectivo aplicado a cada accionamiento y la posición
+angular medida en la articulación, suponiendo condiciones iniciales nulas y una aproximación lineal local
+del sistema.
+13. DISEÑO DE CONTROL
+13.1. Modelo de control usado en simulación
+En MATLAB se utiliza un modelo dinámico del robot para simular el seguimiento de trayectoria, anali-
+zar saturación y generar torques feedforward. En esta etapa se emplea una ley tipo PD con compensación
+de gravedad y fricción:
+τcmd =K p(qref −q) +K d( ˙qref − ˙q) +G(q) +F( ˙qref ).(72)
+
+
+
+=== PAGE 23 ===
+23 ---
+23
+Esta ley permite evaluar si el sistema dinámico puede seguir la trayectoria sin exigir torques superiores
+a los límites físicos de los actuadores.
+13.2. Criterio matemático para obtenerK p yK d
+Para explicar el origen de las ganancias proporcionales y derivativas, se aproxima cada articulación
+localmente como un sistema inercial desacoplado:
+Jeq,i ¨qi =τ i.(73)
+Si se aplica un controlador PD:
+τi =K p,iei +K d,i ˙ei,(74)
+con:
+ei =q ref,i −q i,˙e i = ˙qref,i −˙qi,(75)
+la dinámica del error toma la forma:
+Jeq,i ¨ei +K d,i ˙ei +K p,iei = 0.(76)
+Dividiendo entreJ eq,i:
+¨ei + Kd,i
+Jeq,i
+˙ei + Kp,i
+Jeq,i
+ei = 0.(77)
+Se compara con el polinomio característico deseado de segundo orden:
+s2 + 2ζωns+ω 2
+n = 0.(78)
+Por comparación directa:
+Kp,i =J eq,iω2
+n,(79)
+Kd,i = 2ζω nJeq,i.(80)
+En el script de simulación se tomó como inercia nominal una aproximación de la matriz de inercia del
+robot en una postura representativa. Posteriormente,ω n se ajustó iterativamente para reducir el RMSE
+angular sin producir saturación de torque. El amortiguamiento se seleccionó cercano aζ= 1para obtener
+una respuesta rápida sin oscilaciones excesivas.
+
+
+
+=== PAGE 24 ===
+24 ---
+24
+13.3. Control implementado en ESP32
+El prototipo físico presenta efectos que no se capturan completamente en el modelo: zona muerta
+variable, holgura mecánica, elasticidad de transmisión, pequeñas desalineaciones de montaje, ruido en la
+lectura del encoder y cambios de fricción. Por ello, en la ESP32 se implementó un control PID con torque
+feedforward:
+τP ID,i=K p,iei +K d,i ˙ei +K i,i
+Z
+ei dt.(81)
+El torque total aplicado por el controlador es:
+τcmd,i =τ P ID,i+τ f f,i.(82)
+El término integral no se añadió en la simulación principal para evitar aumentar innecesariamente
+el orden del modelo, pero sí se implementó en hardware porque permite corregir errores persistentes
+asociados a fricción, zona muerta y perturbaciones de montaje.
+Las ganancias implementadas fueron:
+Tabla IV: Ganancias PID implementadas en el firmware
+EjeK p Kd Ki
+1 6.3380 0.2817 5.0
+2 2.0250 0.0900 3.0
+Las gananciasK p yK d provienen del diseño dinámico basado en inercia equivalente y ajuste de
+frecuencia natural. Las gananciasK i se ajustaron experimentalmente en el prototipo para reducir error
+estacionario, evitando que la acción integral dominara el control.
+13.4. Compensación de perturbaciones de montaje
+El montaje físico introduce efectos no modelados: pequeñas inclinaciones, desalineación de poleas,
+elasticidad de correa, juego mecánico y vibraciones. Estos efectos se agrupan como una perturbación
+equivalente:
+M(q) ¨q+C(q, ˙q) ˙q+G(q) +F( ˙q) +d m(t) =τ,(83)
+donded m(t)representa perturbaciones del montaje. En el control, dichas perturbaciones se compensan
+parcialmente mediante:
+1) acción integral del PID;
+2) saturación y anti-windup;
+3) filtrado digital de velocidad;
+4) torque feedforward calculado desde MATLAB;
+5) recalibración manual antes de iniciar la trayectoria.
+13.5. Torque feedforward
+El torque feedforward se calcula en MATLAB a partir del modelo dinámico completo:
+τf f=M(q ref ) ¨qref +C(q ref , ˙qref ) ˙qref +G(q ref ) +F( ˙qref ).(84)
+Este término anticipa el esfuerzo necesario para seguir la trayectoria. La ventaja del feedforward es
+que reduce el trabajo del PID: el controlador no tiene que generar todo el torque a partir del error, sino
+que solo corrige diferencias entre el modelo y el prototipo real.
+
+
+

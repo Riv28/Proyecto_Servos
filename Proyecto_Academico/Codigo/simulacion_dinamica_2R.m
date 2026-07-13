@@ -22,15 +22,32 @@ catch
     error('Primero ejecuta setup_proyecto_2R_v3.m para generar los parametros.');
 end
 
+% Desempaquetar variables físicas del robot
+l1 = robot_params.l1;
+l2 = robot_params.l2;
+m1 = robot_params.m1;
+m2 = robot_params.m2;
+lc1 = robot_params.lc1;
+lc2 = robot_params.lc2;
+I1 = robot_params.I1;
+I2 = robot_params.I2;
+g = robot_params.g;
+
+% Definir condiciones iniciales de simulación
+q0 = waypoints(1,:)';
+qd0 = [0; 0];
+
 %% 2. PARAMETROS DEL HARDWARE Y LAZO DE CONTROL
-Ts_control = 1/50;          % Periodo de muestreo del control [s] (50 Hz)
+Ts_control = 1/100;         % Periodo de muestreo del control [s] (100 Hz)
 
 % ============================================================
 % ATENCION: tau_max esta en kgf*cm en la hoja de datos del servo.
 % Conversion: 1 kgf*cm = 0.0980665 Nm
 % ============================================================
-tau_max_kgfcm = [30.0; 60.0];           % Datos de placa del motor
-tau_max = tau_max_kgfcm * 0.0980665;    % [2.942; 5.884] Nm
+% Límites de torque físicos del motor (stall torque a tensión nominal)
+% Motor 1 (30 kgf*cm): 2.942 Nm
+% Motor 2 (60 kgf*cm): 5.884 Nm
+tau_max = [2.942; 5.884]; 
 
 % Friccion inyectada de la planta real (cargada de robot_params)
 B1_Nm = robot_params.B1_Nm;
@@ -109,7 +126,7 @@ M22_nom = m2*lc2^2 + I2;
 wn = 20.0; % Frecuencia natural inicial para la sintonización
 rmse_q1 = 999;
 rmse_q2 = 999;
-max_iter = 100;
+max_iter = 20;
 iter = 0;
 
 odeOpts = odeset('RelTol', 1e-4, 'AbsTol', 1e-6);
@@ -221,11 +238,10 @@ x_ref = l1*cos(q_ref_sim(:,1)) + l2*cos(q_ref_sim(:,1)+q_ref_sim(:,2));
 y_ref = l1*sin(q_ref_sim(:,1)) + l2*sin(q_ref_sim(:,1)+q_ref_sim(:,2));
 
 %% 11. GRAFICAS
-figure('Name','Resultados Simulacion 2R v5 - PD+Gravedad (kgf*cm corregido)', ...
-       'Position', [50 50 1400 900], 'Color', 'w');
 
-subplot(3,3,1);
-plot(x_trebol, y_trebol, 'b--', 'LineWidth', 1); hold on;
+% Figura 1: Trayectoria del Efector Final
+figure('Name', 'Trayectoria del Efector Final', 'Color', 'w');
+plot(x_ref, y_ref, 'b--', 'LineWidth', 1); hold on;
 plot(x_ee, y_ee, 'r-', 'LineWidth', 1.2);
 plot(x_ee(1), y_ee(1), 'mo', 'MarkerSize', 8, 'MarkerFaceColor', 'm');
 axis equal; grid on;
@@ -233,31 +249,36 @@ xlabel('X [m]'); ylabel('Y [m]');
 title('Trayectoria del Efector Final');
 legend('Referencia','Real','Inicio (home)','Location','best');
 
-subplot(3,3,2);
+% Figura 2: Error de posicion del EE
+figure('Name', 'Error de Posicion del EE', 'Color', 'w');
 err_xy_mm = sqrt((x_ref - x_ee).^2 + (y_ref - y_ee).^2) * 1000;
 plot(t_sim, err_xy_mm, 'k-', 'LineWidth', 1.2);
 grid on; xlabel('Tiempo [s]'); ylabel('Error XY [mm]');
 title('Error de posicion del EE');
 
-subplot(3,3,4);
+% Figura 3: Articulación 1 (Posición)
+figure('Name', 'Seguimiento de Posicion - Eslabon 1', 'Color', 'w');
 plot(t_sim, q_ref_sim(:,1)*180/pi, 'b--', 'LineWidth', 1); hold on;
 plot(t_sim, q_sim(:,1)*180/pi, 'r-', 'LineWidth', 1.2);
 grid on; xlabel('Tiempo [s]'); ylabel('q1 [deg]');
 title('Articulacion 1'); legend('Ref','Real');
 
-subplot(3,3,5);
+% Figura 4: Articulación 2 (Posición)
+figure('Name', 'Seguimiento de Posicion - Eslabon 2', 'Color', 'w');
 plot(t_sim, q_ref_sim(:,2)*180/pi, 'b--', 'LineWidth', 1); hold on;
 plot(t_sim, q_sim(:,2)*180/pi, 'r-', 'LineWidth', 1.2);
 grid on; xlabel('Tiempo [s]'); ylabel('q2 [deg]');
 title('Articulacion 2'); legend('Ref','Real');
 
-subplot(3,3,6);
+% Figura 5: Error de seguimiento angular
+figure('Name', 'Error de Seguimiento Angular', 'Color', 'w');
 plot(t_sim, (q_ref_sim(:,1) - q_sim(:,1))*180/pi, 'r-', 'LineWidth', 1.2); hold on;
 plot(t_sim, (q_ref_sim(:,2) - q_sim(:,2))*180/pi, 'g-', 'LineWidth', 1.2);
 grid on; xlabel('Tiempo [s]'); ylabel('Error [deg]');
 title('Error de seguimiento angular'); legend('q1','q2');
 
-subplot(3,3,7);
+% Figura 6: Torques de control (comandado y saturado)
+figure('Name', 'Torques de Control', 'Color', 'w');
 plot(t_sim, tau_cmd(:,1), 'r--', 'LineWidth', 0.8); hold on;
 plot(t_sim, tau_cmd(:,2), 'g--', 'LineWidth', 0.8);
 plot(t_sim, tau_sat(:,1), 'r-', 'LineWidth', 1.4);
@@ -268,23 +289,170 @@ grid on; xlabel('Tiempo [s]'); ylabel('Torque [Nm]');
 title('Torques (-- comandado, - aplicado/saturado)');
 legend('tau1 cmd','tau2 cmd','tau1 aplicado','tau2 aplicado','Location','best');
 
-subplot(3,3,8);
+% Figura 7: Velocidades articulares
+figure('Name', 'Velocidades Articulares', 'Color', 'w');
 plot(t_sim, qd_sim(:,1)*180/pi, 'r-', 'LineWidth', 1.2); hold on;
 plot(t_sim, qd_sim(:,2)*180/pi, 'g-', 'LineWidth', 1.2);
 grid on; xlabel('Tiempo [s]'); ylabel('Velocidad [deg/s]');
 title('Velocidades articulares'); legend('qd1','qd2');
 
-subplot(3,3,9);
+% Figura 8: Posición final del robot
+figure('Name', 'Posicion Final del Robot', 'Color', 'w');
 i_final = length(t_sim);
 q1f = q_sim(i_final,1); q2f = q_sim(i_final,2);
 x1f = l1*cos(q1f); y1f = l1*sin(q1f);
 x2f = x1f + l2*cos(q1f+q2f); y2f = y1f + l2*sin(q1f+q2f);
 plot([0, x1f, x2f], [0, y1f, y2f], 'k-o', 'LineWidth', 2, 'MarkerSize', 8); hold on;
 plot(x2f, y2f, 'ro', 'MarkerSize', 10, 'MarkerFaceColor', 'r');
-plot(x_trebol, y_trebol, 'b--', 'LineWidth', 0.5);
-axis equal; grid on; xlim([-0.1 0.3]); ylim([-0.1 0.3]);
+plot(x_ref, y_ref, 'b--', 'LineWidth', 0.5);
+axis equal; grid on; xlim([-0.1 0.5]); ylim([-0.1 0.5]);
 xlabel('X [m]'); ylabel('Y [m]');
 title(['Posicion final (t=', num2str(t_sim(end), '%.1f'), 's)']);
+
+%% 11.5 GRÁFICA DE ACCIÓN DE CONTROL PWM (SATURACIÓN EN SIMULACIÓN)
+K_NM_TO_PWM_1 = 3300.664;
+K_NM_TO_PWM_2 = 2392.456;
+
+pwm1_cmd_sim = tau_cmd(:, 1) * K_NM_TO_PWM_1;
+pwm2_cmd_sim = tau_cmd(:, 2) * K_NM_TO_PWM_2;
+pwm1_sat_sim = tau_sat(:, 1) * K_NM_TO_PWM_1;
+pwm2_sat_sim = tau_sat(:, 2) * K_NM_TO_PWM_2;
+
+% Figura 9: Acción de control PWM - Eslabón 1
+figure('Name', 'Accion de Control PWM - Eslabon 1', 'Color', 'w');
+plot(t_sim, pwm1_cmd_sim, 'LineWidth', 1.8, 'Color', [0.1 0.4 0.8]); hold on;
+plot(t_sim, pwm1_sat_sim, 'r--', 'LineWidth', 1.2);
+yline(1023, 'r:', 'Saturación', 'LineWidth', 1.2, 'HandleVisibility', 'off');
+yline(-1023, 'r:', 'Saturación', 'LineWidth', 1.2, 'HandleVisibility', 'off');
+grid on; box on;
+xlabel('Tiempo [s]', 'FontSize', 11);
+ylabel('Señal de Control PWM (10-bit)', 'FontSize', 11);
+title('Eslabón 1 - Acción de Control PWM (Simulado)', 'FontSize', 12, 'FontWeight', 'bold');
+legend('Comandado (Calculado)', 'Aplicado (Saturado)', 'Location', 'best');
+ylim([-1200 1200]);
+
+% Figura 10: Acción de control PWM - Eslabón 2
+figure('Name', 'Accion de Control PWM - Eslabon 2', 'Color', 'w');
+plot(t_sim, pwm2_cmd_sim, 'LineWidth', 1.8, 'Color', [0.1 0.6 0.3]); hold on;
+plot(t_sim, pwm2_sat_sim, 'r--', 'LineWidth', 1.2);
+yline(1023, 'r:', 'Saturación', 'LineWidth', 1.2, 'HandleVisibility', 'off');
+yline(-1023, 'r:', 'Saturación', 'LineWidth', 1.2, 'HandleVisibility', 'off');
+grid on; box on;
+xlabel('Tiempo [s]', 'FontSize', 11);
+ylabel('Señal de Control PWM (10-bit)', 'FontSize', 11);
+title('Eslabón 2 - Acción de Control PWM (Simulado)', 'FontSize', 12, 'FontWeight', 'bold');
+legend('Comandado (Calculado)', 'Aplicado (Saturado)', 'Location', 'best');
+ylim([-1200 1200]);
+
+%% 11.8 METRICAS Y GRAFICAS ADICIONALES (DE PRUEBA_CALIXTO)
+% Parámetros de motores y transmisiones (Estilo Calixto)
+kgfcm_to_Nm = 0.0980665;
+Nm_to_kgfcm = 1 / kgfcm_to_Nm;
+
+motor_base_torque_nominal_Nm = 30 * kgfcm_to_Nm;
+motor_base_torque_stall_Nm = 90 * kgfcm_to_Nm;
+motor_base_omega_no_load = 2*pi*37 / 60;
+
+motor_codo_torque_nominal_Nm = 19 * kgfcm_to_Nm;
+motor_codo_torque_stall_Nm = 60 * kgfcm_to_Nm;
+motor_codo_omega_no_load = 2*pi*37 / 60;
+
+trans_base_ratio = 1.0;
+trans_base_eff = 0.92;
+trans_codo_ratio = 1.0;
+trans_codo_eff = 0.95;
+
+J_motor_out_base = 1.2e-5;
+J_motor_out_codo = 1.2e-5;
+J_polea_base = 4.0e-5;
+J_polea_codo = 1.5e-5;
+
+% Calcular inercia de articulación y maniobrabilidad en cada paso simulado
+M11_vec = zeros(N, 1);
+M22_vec = zeros(N, 1);
+maniobrabilidad = zeros(N, 1);
+for i = 1:N
+    q_i = q_sim(i, :)';
+    M_val = M(q_i);
+    M11_vec(i) = M_val(1,1);
+    M22_vec(i) = M_val(2,2);
+    
+    th1 = q_i(1);
+    th2 = q_i(2);
+    J11 = -l1*sin(th1) - l2*sin(th1 + th2);
+    J12 = -l2*sin(th1 + th2);
+    J21 =  l1*cos(th1) + l2*cos(th1 + th2);
+    J22 =  l2*cos(th1 + th2);
+    Jmat = [J11, J12; J21, J22];
+    maniobrabilidad(i) = sqrt(max(det(Jmat*Jmat'), 0));
+end
+maniobrabilidad_pct = 100 * maniobrabilidad / (l1*l2);
+
+% Torques requeridos en el eje del motor
+tau_m_base_req = tau_sat(:, 1) / (trans_base_ratio * trans_base_eff);
+tau_m_codo_req = tau_sat(:, 2) / (trans_codo_ratio * trans_codo_eff);
+
+% Porcentajes de carga por torque respecto al nominal
+pct_torque_nom_base = 100 * abs(tau_m_base_req) / motor_base_torque_nominal_Nm;
+pct_torque_nom_codo = 100 * abs(tau_m_codo_req) / motor_codo_torque_nominal_Nm;
+
+% Carga en curva velocidad-torque
+omega_m_base = qd_sim(:, 1) * trans_base_ratio;
+omega_m_codo = qd_sim(:, 2) * trans_codo_ratio;
+
+tau_disp_base = max(0, motor_base_torque_stall_Nm * (1 - abs(omega_m_base)/motor_base_omega_no_load));
+tau_disp_codo = max(0, motor_codo_torque_stall_Nm * (1 - abs(omega_m_codo)/motor_codo_omega_no_load));
+
+pct_carga_oper_base = 100 * abs(tau_m_base_req) ./ max(tau_disp_base, 1e-9);
+pct_carga_oper_codo = 100 * abs(tau_m_codo_req) ./ max(tau_disp_codo, 1e-9);
+
+% Inercia reflejada
+Jref_base = M11_vec / (trans_base_ratio^2) + J_motor_out_base + J_polea_base;
+Jref_codo = M22_vec / (trans_codo_ratio^2) + J_motor_out_codo + J_polea_codo;
+
+% Aceleración articular
+qdd_sim1 = gradient(qd_sim(:,1), Ts_control);
+qdd_sim2 = gradient(qd_sim(:,2), Ts_control);
+
+% Figura 11: Aceleraciones articulares
+figure('Name', 'Aceleraciones Articulares', 'Color', 'w');
+plot(t_sim, qdd_sim1, 'b', 'LineWidth', 1.2); hold on;
+plot(t_sim, qdd_sim2, 'r', 'LineWidth', 1.2);
+grid on; xlabel('Tiempo [s]'); ylabel('Aceleración [rad/s^2]');
+title('Aceleraciones Articulares');
+legend('\alpha_1', '\alpha_2', 'Location', 'best');
+
+% Figura 12: Carga por torque respecto al nominal (%)
+figure('Name', 'Carga por Torque respecto al Nominal', 'Color', 'w');
+plot(t_sim, pct_torque_nom_base, 'b', 'LineWidth', 1.2); hold on;
+plot(t_sim, pct_torque_nom_codo, 'r', 'LineWidth', 1.2);
+yline(20, 'k--', 'Límite Nominal', 'LineWidth', 1.2);
+grid on; xlabel('Tiempo [s]'); ylabel('Carga por torque (%)');
+title('Carga por torque respecto al nominal (%)');
+legend('Base', 'Codo', 'Location', 'best');
+
+% Figura 13: Carga en curva velocidad-torque (%)
+figure('Name', 'Carga en Curva Velocidad-Torque', 'Color', 'w');
+plot(t_sim, pct_carga_oper_base, 'b', 'LineWidth', 1.2); hold on;
+plot(t_sim, pct_carga_oper_codo, 'r', 'LineWidth', 1.2);
+yline(10, 'k--', 'Límite operativo', 'LineWidth', 1.2);
+grid on; xlabel('Tiempo [s]'); ylabel('Carga en curva (%)');
+title('Carga en curva velocidad-torque (%)');
+legend('Base', 'Codo', 'Location', 'best');
+
+% Figura 14: Inercia reflejada y maniobrabilidad
+figure('Name', 'Inercia Reflejada y Maniobrabilidad', 'Color', 'w');
+yyaxis left
+plot(t_sim, Jref_base, 'b', 'LineWidth', 1.2); hold on;
+plot(t_sim, Jref_codo, 'r', 'LineWidth', 1.2);
+ylabel('Inercia reflejada [kg·m^2]');
+yyaxis right
+plot(t_sim, maniobrabilidad_pct, 'k', 'LineWidth', 1.2);
+ylabel('Maniobrabilidad [%]');
+xlabel('Tiempo [s]');
+title('Inercia reflejada y maniobrabilidad');
+legend('J_{ref} Base', 'J_{ref} Codo', 'Maniobrabilidad', 'Location', 'best');
+grid on;
 
 %% 12. METRICAS
 err_q = q_ref_sim - q_sim;
@@ -356,8 +524,8 @@ for k = 1:NUM_WAYPOINTS
     qd_ref_k = [qd_dot1_ds(k); qd_dot2_ds(k)];
     qdd_ref_k = [qd_ddot1_ds(k); qd_ddot2_ds(k)];
     
-    % Torque dinámico ideal (M*qdd + C*qd + G)
-    tau_ideal = M(q_ref_k)*qdd_ref_k + C(q_ref_k, qd_ref_k)*qd_ref_k + G(q_ref_k);
+    % Torque dinámico ideal (M*qdd + C*qd + G + Fric)
+    tau_ideal = M(q_ref_k)*qdd_ref_k + C(q_ref_k, qd_ref_k)*qd_ref_k + G(q_ref_k) + Fric(qd_ref_k);
     
     tau_ff1_ds(k) = tau_ideal(1);
     tau_ff2_ds(k) = tau_ideal(2);

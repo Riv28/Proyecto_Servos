@@ -1,0 +1,115 @@
+=== SEARCH FOR RMSE IN REPORT ===
+--- Mentions on Page 23 ---
+  la dinámica del error toma la forma:
+  robot en una postura representativa. Posteriormente,ω n se ajustó iterativamente para reducir el RMSE
+--- CONTENT OF PAGE 29 ---
+29 ---
+29
+14.5. Recalibración manual
+Debido a que los encoders son incrementales, el robot no conoce su posición absoluta al encenderse.
+Por ello se definió una referencia mecánica inicial. Antes de ejecutar la trayectoria, el operador ubica el
+robot en la posición de calibración y reinicia los contadores.
+Esta recalibración evita que la trayectoria inicie con un desplazamiento angular desconocido. En el
+firmware, los comandos manuales permiten:
+mover cada motor en modo jogging;
+ubicar visualmente la posición de referencia;
+reiniciar contadores de encoder;
+iniciar la trayectoria;
+abortar el movimiento y aplicar freno dinámico.
+14.6. Integración con drivers
+El sistema utiliza dos etapas de potencia diferentes:
+Tabla V: Etapa de potencia usada en el prototipo
+Motor Alimentación Driver Señal de control
+Motor 1 12 V L298N PWM + IN1/IN2
+Motor 2 24 V IBT-2/BTS7960 RPWM/LPWM
+La frecuencia de PWM se configuró en:
+fP W M= 20kHz.(109)
+Esta frecuencia se seleccionó para reducir ruido audible y mantener una conmutación suave. La reso-
+lución usada fue de 10 bits:
+P W Mm´ ax= 1023.(110)
+14.7. Resumen funcional de la implementación
+La implementación final puede resumirse como:
+MATLAB→(q d,˙qd, τf f)→ESP32→P ID→P W M→Motor→Encoder.(111)
+La ESP32 no recalcula toda la dinámica en tiempo real. MATLAB entrega los perfiles de posición,
+velocidad y feedforward ya precalculados. La ESP32 ejecuta el control correctivo, la lectura de sensores
+y la actuación con restricciones reales de hardware.
+15. RESULTADOSEXPERIMENTALES YVALIDACIÓN
+Esta sección integra los resultados finales de validación del robot planar 2R. A diferencia de las secciones
+de caracterización, donde se identificaron parámetros individuales de motores, fricción, transmisión y
+planta ampliada, aquí se evalúa el desempeño del sistema completo durante la ejecución de la trayectoria
+tipo trébol. La validación considera tres evidencias principales: reconstrucción cartesiana del efector final,
+error de seguimiento y respuesta del controlador PID con feedforward.
+Para la ejecución de estas pruebas y la gestión integral del sistema, se desarrolló una interfaz gráfica
+de usuario (GUI) en Python, la cual actúa como estación de control central.
+
+
+
+--- CONTENT OF PAGE 30 ---
+30 ---
+30
+Figura 13: Interfaz gráfica en Python desarrollada para la parametrización de trayectorias, cálculo de
+perfiles cinemáticos/dinámicos y comunicación con el hardware ESP32.
+Como se detalla en la Figura 13, este software permite parametrizar la geometría de la tarea (número
+de pétalos, escala, rotación, velocidad y offsets) y se encarga del cómputo intensivo fuera de línea. La
+interfaz calcula la cinemática inversa, genera los perfiles de velocidad y aceleración, y evalúa el modelo
+dinámico para obtener los torques defeedforwardteóricos.
+Una vez generada la trayectoria, el software gestiona la comunicación serial con el microcontrolador
+ESP32, enviando loswaypointsempaquetados en bloques de memoria (chunks) para evitar el desborda-
+miento del búfer. Además, los paneles de visualización integrados permiten analizar los perfiles articulares
+y el esfuerzo de control antes de iniciar el movimiento, garantizando que la maniobra exigida no supere
+los límites físicos y eléctricos de los actuadores.
+15.1. Criterios de evaluación
+El desempeño se evaluó comparando la referencia generada en MATLAB con la trayectoria reconstruida
+a partir de las mediciones de encoders. Para cada instante de muestreo se calcularon el error angular por
+articulación y el error cartesiano del efector final:
+eqi(t) =q d,i(t)−q i(t), i= 1,2,(112)
+ep(t) =
+q
+(xd(t)−x(t)) 2 + (yd(t)−y(t)) 2.(113)
+Como indicador global se usó el valor RMS:
+eRM S=
+vuut 1
+N
+NX
+k=1
+e2(k).(114)
+Los resultados obtenidos muestran que el sistema reproduce la trayectoria con error angular RMS
+menor a1 ◦ y error cartesiano RMS menor a 6 mm. Estos valores son consistentes con la resolución
+de los encoders, la holgura mecánica de la transmisión y la acción correctiva del PID sobre el modelo
+feedforward exportado desde MATLAB.
+
+
+
+--- CONTENT OF PAGE 31 ---
+31 ---
+31
+Tabla VI: Resumen de desempeño experimental durante el seguimiento del trébol.
+Métrica Resultado Criterio de validación
+Error angular RMS<1.11 ◦ Seguimiento articular estable
+Error cartesiano RMS<6 mmTrayectoria cerrada reproducible
+Frecuencia de control 100 Hz Ejecución en tiempo real
+Saturación PWM No dominante Actuación dentro del margen operativo
+15.2. Trayectoria real del efector final
+La Fig. 14 compara la trayectoria de referencia con la trayectoria reconstruida experimentalmente. Esta
+gráfica constituye la evidencia principal de que el robot ejecutó el trébol completo y permite verificar
+simultáneamente la coherencia entre cinemática inversa, lectura de encoders, transmisión mecánica y
+control embebido.
+Figura 14: Comparación entre la trayectoria tipo trébol simulada y la trayectoria reconstruida a partir del
+prototipo físico.
+La similitud entre ambas curvas indica que la compensación feedforward calculada en MATLAB reduce
+la carga del controlador correctivo, mientras que el PID embebido compensa errores persistentes producidos
+por fricción, zona muerta, holgura y pequeñas diferencias entre el modelo y el prototipo físico.
+15.3. Repetibilidad de trayectorias tipo trébol
+Además de la comparación principal, se realizaron pruebas con diferentes configuraciones de trayectoria
+tipo trébol. La Fig. 15 resume ejecuciones reales para distintas cantidades de pétalos, lo cual evidencia que
+la arquitectura MATLAB–ESP32 no depende de una única curva, sino que puede reproducir referencias
+cerradas con cambios de geometría y curvatura.
+(a) 3 pétalos
+ (b) 4 pétalos
+ (c) 5 pétalos
+ (d) 6 pétalos
+ (e) 7 pétalos
+Figura 15: Resultados reales del sistema 2R para trayectorias tipo trébol con diferente número de pétalos.
+
+
+

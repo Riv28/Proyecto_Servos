@@ -1,0 +1,88 @@
+=== PAGE 25 ===
+25 ---
+25
+13.6. Anti-windup y saturación
+Como la ESP32 finalmente actúa sobre PWM y no sobre torque continuo ilimitado, el torque calculado
+se convierte a PWM mediante:
+P W Mi =K N m→P W M,iτcmd,i.(85)
+Luego se aplica saturación:
+ui = sat(P W Mi,−920,920).(86)
+El límite±920se selecciona por debajo del máximo de 10 bits:
+P W Mm´ ax= 1023.(87)
+Esto evita operar el driver permanentemente en saturación completa.
+La acción integral se limita para evitar acumulación excesiva cuando el actuador satura:
+|τI,i| ≤ 300
+KN m→P W M,i
+.(88)
+MATLAB
+qd,˙qd, τf f
+Σ PID τ→P W M Driver + Motor
+Encoder
+qd,˙qd
+q,˙q
+τf f
+Figura 11: Estructura de control implementada. MATLAB genera referencias y torque feedforward; la
+ESP32 ejecuta PID, convierte torque a PWM y actúa sobre los drivers.
+14. DISEÑO DE IMPLEMENTACIÓN ENESP32
+La implementación embebida se realizó sobre una ESP32 usando FreeRTOS. La ventaja de esta
+plataforma es que permite separar tareas críticas en dos núcleos: un núcleo se encarga de la lectura
+rápida de encoders y estimación de estado; el otro ejecuta el control PID, la conversión torque–PWM y
+la actuación sobre los drivers.
+14.1. Lectura de encoders y conversión de pulsos
+Los motores usan encoders incrementales de fase AB. Aunque algunas hojas técnicas reportaban valores
+distintos de pulsos básicos, la verificación experimental mostró que ambos encoders se comportan como
+sensores de aproximadamente 11 pulsos básicos por vuelta del motor antes de reducción. Al usar lectura
+en cuadratura 4X, el número de cuentas se multiplica por cuatro.
+Para el motor 1, con reducción218 : 1:
+CP R1,teo = 11·4·218 = 9592.(89)
+Para el motor 2, con reducción270 : 1:
+CP R2,teo = 11·4·270 = 11880.(90)
+
+
+
+=== PAGE 26 ===
+26 ---
+26
+Como el segundo eje usa transmisión por poleas16 : 20, la relación equivalente para la articulación se
+corrige con:
+N2 = 20
+16 = 1.25.(91)
+Por tanto, el número efectivo de cuentas por vuelta articular del segundo eje se aproxima como:
+CP R2,q =CP R2,teoN2 = 11880(1.25) = 14850.(92)
+Sin embargo, en el prototipo final se realizó un ajuste fino comparando la lectura del encoder contra
+desplazamientos angulares reales observados visualmente y mediante retroalimentación del movimiento.
+Como resultado de esta calibración práctica, se corrigieron las constantes efectivas de conteo usadas por
+el firmware. Los valores finales implementados fueron:
+CP R1,cal = 9052(93)
+CP R2,cal = 16000(94)
+Estos valores corresponden a las constantes finales obtenidas después del ajuste fino del sistema físico.
+En particular, para el segundo motor se evitó duplicar la reducción mecánica en el conteo del encoder,
+ya que la relación de poleas16 : 20se aplica posteriormente en la ecuación de conversión articular. Por
+esta razón, el firmware usa:
+// --- CONSTANTES DE ENCODERS
+// Corregido: Pulsos del motor 2 sin duplicar reducción
+const float PULSOS_REV_ESLABON_1 = 9052.0f;
+const float PULSOS_REV_ESLABON_2 = 16000.0f;
+// Directos del motor 2
+// reducción 16:20 aplicada en fórmula
+La diferencia entre los valores teóricos y los valores calibrados no invalida el modelo. Al contrario,
+representa la corrección necesaria para adaptar el modelo matemático al prototipo real, compensando
+tolerancias de reducción, transmisión por poleas, montaje mecánico, juego en acoples, referencia manual
+inicial y resolución efectiva de lectura de los encoders.
+La conversión general de pulsos a ángulo es:
+θi[k] = 2π
+CP Ri,cal
+Ni[k],(95)
+dondeN i[k]es el conteo acumulado del encoder yCP R i,cal es el valor calibrado usado en el firmware.
+Para el primer eje:
+q1 =θ 1.(96)
+Para el segundo eje, considerando la polea y el hecho de queq 2 es relativo al primer eslabón:
+q2 = 16
+20 θ2 −q 1.(97)
+La velocidad angular se calcula por diferencia finita:
+˙qi[k] = qi[k]−q i[k−1]
+∆t .(98)
+Luego se aplica un filtro digital de primer orden:
+
+
+

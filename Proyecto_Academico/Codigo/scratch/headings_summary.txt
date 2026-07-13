@@ -1,0 +1,151 @@
+Total lines: 1770
+Number of pages: 40
+
+--- HEADINGS DETECTED ---
+Page 01: Resumen
+Page 01: Índice
+Page 01: 4.1 Alcance técnico del proyecto . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 5
+Page 01: 4.2 Limitaciones y exclusiones . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 5
+Page 01: 7.2 Jacobiano y velocidades . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 7
+Page 01: 8.2 Fases de movimiento . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 8
+Page 02: 8.3 Escalamiento temporal por curvatura . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 9
+Page 02: 9.2 Coriolis y términos centrífugos . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 9
+Page 02: 10.4 Conclusión de la selección y validación . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 12
+Page 02: 10.5 Evaluación complementaria del conjunto motor–transmisión–trayectoria . . . . . . . . . . . . . . . . . . . 13
+Page 02: 10.6 Conclusión de la selección y validación . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 14
+Page 02: 10.7 Criterio de selección por margen de seguridad . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 14
+Page 02: 10.8 Modelado CAD e integración mecánica . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 14
+Page 02: 11.1 Modelo físico del motor bajo PWM y Zona Muerta . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 16
+Page 02: 11.2 Extracción de la velocidad terminal y modelo de Coulomb . . . . . . . . . . . . . . . . . . . . . . . . . . 16
+Page 02: 11.3 Formulación por mínimos cuadrados . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 17
+Page 02: 11.4 Mapeo experimental torque-PWM y conversión de unidades . . . . . . . . . . . . . . . . . . . . . . . . . 18
+Page 02: 11.5 Corrección por transmisión y modelo final de simulación . . . . . . . . . . . . . . . . . . . . . . . . . . . 18
+Page 02: 12.1 Obtención de la ganancia estáticaK ω . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 19
+Page 02: 12.2 Obtención de la constante de tiempoT i . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 20
+Page 02: 12.3 Identificación experimental de las plantas ampliadas . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 21
+Page 02: 13.1 Modelo de control usado en simulación . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 22
+Page 02: 13.2 Criterio matemático para obtenerK p yK d . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 23
+Page 02: 13.3 Control implementado en ESP32 . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 24
+Page 02: 13.4 Compensación de perturbaciones de montaje . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 24
+Page 02: 14.1 Lectura de encoders y conversión de pulsos . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 25
+Page 02: 14.3 Conversión de torque a PWM en firmware . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 28
+Page 02: 14.4 Implementación de las constantes torque–PWM en firmware . . . . . . . . . . . . . . . . . . . . . . . . . 28
+Page 02: 14.7 Resumen funcional de la implementación . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 29
+Page 02: 18.4 Recomendaciones . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 34
+Page 04: 1. INTRODUCCIÓN
+Page 04: 2. PLANTEAMIENTO DEL PROBLEMA
+Page 04: 3. OBJETIVOS
+Page 04: 3.1. Objetivo general
+Page 05: 3.2. Objetivos específicos
+Page 05: 1 Modelar la cinemática directa e inversa del robot 2R para transformar la trayectoria cartesiana del
+Page 05: 2 Formular el modelo dinámico mediante Euler-Lagrange, incluyendo matriz de inercia, términos
+Page 05: 3 Generar una trayectoria tipo trébol con escala, rotación y velocidad definidas, incorporando fases de
+Page 05: 4 Realizar un análisis de caso crítico mediante barrido paramétrico para encontrar los máximos reque-
+Page 05: 5 Validar los motores seleccionados comparando los requerimientos de torque y velocidad contra sus
+Page 05: 6 Caracterizar experimentalmente la zona muerta, fricción viscosa, fricción de Coulomb y constantes
+Page 05: 7 Identificar la planta ampliada de cada articulación como relación entre entrada PWM y salida angular.
+Page 05: 8 Implementar en ESP32 un control PID con feedforward, lectura de encoders, desacoplo por transmi-
+Page 05: 9 Validar mediante simulación y pruebas físicas el error angular, error cartesiano, torque aplicado,
+Page 05: 4. ALCANCE Y LIMITACIONES
+Page 05: 4.1. Alcance técnico del proyecto
+Page 05: 4.2. Limitaciones y exclusiones
+Page 06: 5. PARÁMETROS FÍSICOS DEL ROBOT
+Page 07: 6. DISEÑO MECÁNICO Y TRANSMISIÓN
+Page 07: 7. MODELADO CINEMÁTICO
+Page 07: 7.1. Cinemática directa
+Page 07: 7.2. Jacobiano y velocidades
+Page 08: 7.3. Cinemática inversa
+Page 08: 8. GENERACIÓN DE TRAYECTORIA TIPO TRÉBOL
+Page 08: 8.1. Restricción de alcance
+Page 08: 8.2. Fases de movimiento
+Page 08: 1 Transición desde la referencia de calibración mecánica hasta la posición Home.
+Page 08: 2 Aproximación desde Home hasta el inicio de la trayectoria tipo trébol.
+Page 08: 3 Seguimiento de la trayectoria cíclica.
+Page 08: 4 Retorno desde el final de la trayectoria hasta Home.
+Page 08: 5 Retorno desde Home hasta la referencia de calibración.
+Page 09: 8.3. Escalamiento temporal por curvatura
+Page 09: 9. MODELADO DINÁMICO POREULER-LAGRANGE
+Page 09: 9.1. Matriz de inercia
+Page 09: 9.2. Coriolis y términos centrífugos
+Page 09: 1 se agrupan
+Page 09: 9.3. Gravedad
+Page 09: 9.4. Fricción
+Page 10: 10. SELECCIÓN Y VALIDACIÓN DE MOTORES
+Page 10: 10.1. Dimensionamiento a partir del caso crítico
+Page 10: 10.2. Selección de los motores
+Page 10: 10.2.1. Motor MY36GP-555:El motor MY36GP-555 se seleccionó como motor de alta reducción
+Page 11: 10.2.2. Motor JGB37-3530-270K:El motor JGB37-3530-270K se reporta con alimentación de 24 V,
+Page 11: 19 kgf cm y torque de estancamiento de 60 kgf cm (ver especificaciones detalladas en el Apéndice E). En
+Page 11: 10.3. Verificación teórica mediante el script de caracterización
+Page 12: 10.3.1. Resultados de la verificación teórica:Los resultados más relevantes de la simulación se
+Page 12: 10.4. Conclusión de la selección y validación
+Page 13: 10.5. Evaluación complementaria del conjunto motor–transmisión–trayectoria
+Page 14: 10.6. Conclusión de la selección y validación
+Page 14: 10.7. Criterio de selección por margen de seguridad
+Page 14: 10.8. Modelado CAD e integración mecánica
+Page 15: 11. CARACTERIZACIÓN EXPERIMENTAL DE ACTUADORES
+Page 16: 11.1. Modelo físico del motor bajo PWM y Zona Muerta
+Page 16: 1023 Vbus,i,
+Page 16: 11.2. Extracción de la velocidad terminal y modelo de Coulomb
+Page 17: 11.3. Formulación por mínimos cuadrados
+Page 18: 1023 BP W M,i
+Page 18: 1023 CP W M,i
+Page 18: 11.4. Mapeo experimental torque-PWM y conversión de unidades
+Page 18: 11.5. Corrección por transmisión y modelo final de simulación
+Page 19: 12. IDENTIFICACIÓN DE PLANTA AMPLIADA
+Page 19: 12.1. Obtención de la ganancia estáticaK ω
+Page 20: 12.2. Obtención de la constante de tiempoT i
+Page 21: 12.3. Identificación experimental de las plantas ampliadas
+Page 22: 12.4. Plantas ampliadas de posición
+Page 22: 13. DISEÑO DE CONTROL
+Page 22: 13.1. Modelo de control usado en simulación
+Page 23: 13.2. Criterio matemático para obtenerK p yK d
+Page 24: 13.3. Control implementado en ESP32
+Page 24: 13.4. Compensación de perturbaciones de montaje
+Page 24: 13.5. Torque feedforward
+Page 25: 13.6. Anti-windup y saturación
+Page 25: 14. DISEÑO DE IMPLEMENTACIÓN ENESP32
+Page 25: 14.1. Lectura de encoders y conversión de pulsos
+Page 27: 14.2. Distribución por núcleos
+Page 27: 14.2.1. Núcleo 0: sensado y estimación de estado:El núcleo 0 ejecuta la tarea de lectura rápida. Sus
+Page 27: 14.2.2. Núcleo 1: control y actuación:El núcleo 1 ejecuta la tarea de control. Su periodo es:
+Page 28: 14.3. Conversión de torque a PWM en firmware
+Page 28: 14.4. Implementación de las constantes torque–PWM en firmware
+Page 29: 14.5. Recalibración manual
+Page 29: 14.6. Integración con drivers
+Page 29: 14.7. Resumen funcional de la implementación
+Page 29: 15. RESULTADOSEXPERIMENTALES YVALIDACIÓN
+Page 30: 15.1. Criterios de evaluación
+Page 31: 15.2. Trayectoria real del efector final
+Page 31: 15.3. Repetibilidad de trayectorias tipo trébol
+Page 32: 16. DISCUSIÓN TÉCNICA
+Page 32: 17. CONCLUSIONES
+Page 33: 18. PROCESO
+Page 33: 18.1. Gestión de Proyecto
+Page 33: 18.2. Trabajo Colaborativo
+Page 33: 18.3. Proceso de Aprendizaje
+Page 33: 18.3.1. Santiago Ospina Contreras:Coherencia con los módulos del curso.
+Page 33: 18.3.2. Jesús Alberto Rivera Molina:Coherencia con los módulos del curso.
+Page 34: 11 PPR), implementé filtros numéricos y programé la máquina de estados en C++.
+Page 34: 18.3.3. Juan Felipe Calixto Londoño:Coherencia con los módulos del curso.
+Page 34: 18.3.4. Arnaldo Duwan Conde Roa:Coherencia con los módulos del curso.
+Page 34: 18.4. Recomendaciones
+Page 38: 1. fotografía del prototipo mecánico final;
+Page 38: 2. dibujo CAD o esquema mecánico del robot 2R;
+Page 38: 3. diagrama eléctrico ESP32-drivers-motores-encoders;
+Page 38: 4. hojas técnicas de los motores con parámetros resaltados;
+Page 38: 5. curvas de fricción experimental;
+Page 38: 6. identificación de planta ampliada por eje;
+Page 38: 7. trayectoria cartesiana del trébol;
+Page 38: 8. perfiles articularesq 1(t), q2(t);
+Page 38: 9. perfiles de velocidad y aceleración articular;
+Page 38: 10. torques requeridos por caso crítico;
+Page 38: 11. carga operativa sobre la curva velocidad-torque;
+Page 38: 12. arquitectura de control MATLAB-ESP32;
+Page 38: 13. arquitectura FreeRTOS núcleo 0/núcleo 1;
+Page 40: X T Xθ=X T y.(134)
+Page 40: REFERENCIAS
+
+Total figure mentions: 37
+Total table mentions: 12
+Total equation mentions: 7

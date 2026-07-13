@@ -1,0 +1,86 @@
+=== PAGE 10 ===
+10 ---
+10
+10. SELECCIÓN Y VALIDACIÓN DE MOTORES
+La selección de los actuadores en este proyecto se desarrolló en dos fases, respondiendo a la necesidad
+logística de adquirir el hardware antes de la manufactura final del prototipo:
+1Dimensionamiento a partir del caso crítico:
+Se realizó un barrido paramétrico con el scriptcaso_critico.mpara encontrar la combinación de
+escala, número de pétalos, velocidad y rotación que maximiza los requerimientos de par y velocidad
+en las articulaciones.
+2Verificación y validación teórica:
+Una vez seleccionados los motores, se introdujeron sus parámetros en el script de caracterización
+caracterizacion_trayectoria_trebol.mpara simular la trayectoria crítica y verificar
+que los motores cumplen con los requisitos de par y velocidad en toda la trayectoria, incluyendo el
+análisis de la curva velocidad-par y el margen operativo.
+10.1. Dimensionamiento a partir del caso crítico
+El scriptcaso_critico.mrealiza un barrido exhaustivo sobre los parámetros de la trayectoria (escala
+S, número de pétalosn, velocidad de avancevy rotaciónβ) para encontrar el escenario que maximiza
+el par y la velocidad requeridos en cada articulación. Este barrido se justifica porque la trayectoria tipo
+trébol presenta una curvatura variable; dependiendo de la escala y el número de pétalos, las aceleraciones
+requeridas pueden variar significativamente, afectando directamente los torques dinámicos.
+La estructura principal del barrido paramétrico se conserva en el Apéndice B.1, Listado 1. En esta
+sección se presentan únicamente el criterio de búsqueda y los resultados obtenidos, para mantener el flujo
+de validación de motores centrado en la interpretación técnica.
+Los resultados del barrido para el prototipo se resumen en la Tabla II.
+Tabla II: Resultados del barrido paramétrico para el caso crítico.
+Variable Motor 1 / Base Motor 2 / Codo
+Escala críticaS1.25
+Pétalos críticosn7
+Velocidad críticav0.100 m/s
+Rotación críticaβ14.3°
+Par pico requerido (articulación)22.14kgf.cm (2.171N.m)9.59kgf.cm (0.940N.m)
+Velocidad pico requerida9.50rpm (0.99rad/s)10.91rpm (1.14rad/s)
+Aceleración pico requerida10.39rad/s²13.67rad/s²
+10.2. Selección de los motores
+Basándose en los requerimientos del caso crítico y aplicando el factor de seguridad del 25 %, se
+seleccionaron los siguientes motores con reductora:
+10.2.1. Motor MY36GP-555:El motor MY36GP-555 se seleccionó como motor de alta reducción
+para una de las articulaciones principales. De la hoja técnica provista (ver Apéndice E) se toma la versión
+de relación218 : 1, cuya velocidad sin carga es aproximadamente 37 rpm, velocidad nominal 30 rpm,
+torque nominal 30 kgf cm y torque máximo/ultimate de 90 kgf cm a 12 V. En unidades SI:
+τnom,M Y36= 30(0.0980665) = 2.942 N m,(16)
+τstall,M Y36 = 90(0.0980665) = 8.826 N m.(17)
+
+
+
+=== PAGE 11 ===
+11 ---
+11
+10.2.2. Motor JGB37-3530-270K:El motor JGB37-3530-270K se reporta con alimentación de 24 V,
+reducción270 : 1, velocidad sin carga de 37 rpm, velocidad nominal de 28 rpm, torque nominal de
+19 kgf cm y torque de estancamiento de 60 kgf cm (ver especificaciones detalladas en el Apéndice E). En
+unidades SI:
+τnom,JGB = 19(0.0980665) = 1.863 N m,(18)
+τstall,JGB = 60(0.0980665) = 5.884 N m.(19)
+La verificación del factor de seguridad para el par se realiza comparando el par pico requerido en el
+motor con el par nominal (o de estancamiento) y confirmando que se cumple el margen de seguridad.
+Para la base:
+τreq,1 = 2.171N.m≤0.75×2.942N.m= 2.207N.m (20)
+Para el codo:
+τreq,2 = 0.940N.m≤0.75×1.863N.m= 1.397N.m (21)
+Ambas condiciones se cumplen con un margen estrecho pero suficiente para la base (el requerimiento
+es prácticamente igual al 75 % del par nominal) y con un margen más amplio para el codo. La verificación
+de la velocidad se realiza de manera análoga, comparando la velocidad pico requerida en el motor con el
+75 % de la velocidad sin carga:
+ωreq,1 = 9.50rpm≤0.75×37rpm= 27.75rpm (22)
+ωreq,2 = 10.91rpm≤0.75×37rpm= 27.75rpm (23)
+Ambas velocidades requeridas están muy por debajo del límite del 75 %, lo que indica que la velocidad
+no es un factor limitante en este diseño.
+10.3. Verificación teórica mediante el script de caracterización
+Una vez seleccionados los motores, se introdujeron sus parámetros en el scriptcaracterizacion_trayectoria_trebol.m
+para realizar una verificación teórica más detallada. Este script simula la trayectoria completa (incluyendo
+las fases de aproximación y retorno) y calcula, para cada instante de tiempo:
+ILos torques requeridos en las articulaciones mediante el modelo dinámico inverso.
+IILos torques requeridos en los ejes de los motores, teniendo en cuenta la relación de transmisión y
+la eficiencia.
+IIILas velocidades de los motores, considerando la relación de transmisión.
+IVEl porcentaje de carga respecto al par nominal y al par de estancamiento.
+VEl porcentaje de carga operativa, que evalúa si el motor puede entregar el torque requerido a la
+velocidad real de operación utilizando la curva velocidad-par.
+La rutina de verificación implementada en MATLAB se incluye en el Apéndice B.1, Listado 2. En el
+cuerpo del informe se mantienen las variables evaluadas y los resultados de validación, de modo que la
+discusión permanezca enfocada en el cumplimiento de los actuadores seleccionados.
+
+
+

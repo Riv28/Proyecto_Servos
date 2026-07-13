@@ -1,3 +1,4 @@
+%% 
 %% CARACTERIZACIÓN DE FRICCIÓN VISCOSA Y COULOMB (ESLABÓN 1 Y 2)
 % Diseñado para procesar datos de velocidad terminal en estado estacionario
 % para ambos eslabones en un solo script, conservando los datos y gráficas.
